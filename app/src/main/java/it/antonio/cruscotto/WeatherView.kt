@@ -26,6 +26,9 @@ class WeatherView(ctx: Context, private val font: Typeface) : View(ctx) {
     var palette: Palette = Themes.all[0]
         set(v) { field = v; invalidate() }
 
+    var skyAlpha = 255
+        set(v) { field = v; invalidate() }
+
     private val d = resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val clip = Path()
@@ -65,7 +68,7 @@ class WeatherView(ctx: Context, private val font: Typeface) : View(ctx) {
         canvas.save()
         canvas.clipPath(clip)
         if (shader == null) shader = LinearGradient(0f, 0f, 0f, h, sky[0], sky[1], Shader.TileMode.CLAMP)
-        p.reset(); p.isAntiAlias = true; p.shader = shader
+        p.reset(); p.isAntiAlias = true; p.shader = shader; p.alpha = skyAlpha
         canvas.drawRect(0f, 0f, w, h, p)
         p.shader = null
 

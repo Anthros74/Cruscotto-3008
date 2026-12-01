@@ -6,13 +6,17 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.res.Resources
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.provider.Settings
@@ -26,6 +30,9 @@ class Glyph(private val kind: Int, color: Int) : Drawable() {
     companion object { const val PREV = 0; const val PLAY = 1; const val PAUSE = 2; const val NEXT = 3; const val PLUS = 4; const val SETTINGS = 5 }
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+
+    override fun getIntrinsicWidth() = 96
+    override fun getIntrinsicHeight() = 96
 
     override fun draw(canvas: Canvas) {
         val b = bounds
@@ -53,12 +60,24 @@ class Glyph(private val kind: Int, color: Int) : Drawable() {
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
 
+/** How app icons are drawn; read from preferences. */
+data class IconStyle(val source: String, val shape: String, val size: Int, val labels: Boolean) {
+    companion object {
+        val SHAPES = listOf("none" to "Nessuna", "circle" to "Cerchio", "squircle" to "Squircle", "rounded" to "Quadrato arrotondato")
+        val SIZES = listOf("Piccola", "Media", "Grande")
+        fun from(p: SharedPreferences) = IconStyle(
+            p.getString("iconSrc", "mono") ?: "mono",
+            p.getString("iconShape", "squircle") ?: "squircle",
+            p.getInt("iconSize", 1),
+            p.getBoolean("labels", true)
+        )
+    }
+}
+
 /** App icons: themed monochrome, originals, or from an installed icon pack (ADW/Nova appfilter format). */
 class IconProvider(private val ctx: Context) {
     private val pm = ctx.packageManager
-    private var packPkg: String? = null
-    private var packRes: Resources? = null
-    private var packMap: Map<String, String> = emptyMap()
+    private val packs = HashMap<String, Pair<Resources?, Map<String, String>>>()
 
     private val packActions = listOf(
         "org.adw.launcher.THEMES", "com.novalauncher.THEME", "com.teslacoilsw.launcher.THEME",
@@ -76,29 +95,75 @@ class IconProvider(private val ctx: Context) {
         return found.map { it.key to it.value }.sortedBy { it.second.lowercase() }
     }
 
+    fun sourceLabel(src: String): String = when {
+        src == "mono" -> "Monocromatiche, colori del tema"
+        src == "orig" -> "Originali"
+        src.startsWith("pack:") -> label(src.removePrefix("pack:"))
+        else -> src
+    }
+
     fun label(pkg: String): String = try {
         pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
     } catch (e: Exception) { pkg }
 
-    fun icon(pkg: String, mode: String, pal: Palette): Drawable? {
+    /** Renders the finished tile icon (shape + glyph) as a bitmap, so it never gets cropped by the layout. */
+    fun render(pkg: String, source: String, style: IconStyle, pal: Palette, px: Int): Drawable? {
         val original = try { pm.getApplicationIcon(pkg) } catch (e: Exception) { return null }
-        if (mode.startsWith("pack:")) {
-            fromPack(pkg, mode.removePrefix("pack:"))?.let { return it }
+        val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val s = px.toFloat()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        var glyph: Drawable? = null
+        var mono = false
+        if (source.startsWith("pack:")) glyph = fromPack(pkg, source.removePrefix("pack:"))
+        if (glyph == null && source == "mono" && Build.VERSION.SDK_INT >= 33 && original is AdaptiveIconDrawable) {
+            original.monochrome?.let { glyph = it.mutate().apply { setTint(pal.a2) }; mono = true }
         }
-        if (mode == "mono" && Build.VERSION.SDK_INT >= 33 && original is AdaptiveIconDrawable) {
-            val mono = original.monochrome
-            if (mono != null) return mono.mutate().apply { setTint(pal.a2) }
+        val isPack = glyph != null && !mono
+        val icon = glyph ?: original
+
+        // background shape (packs and full-bleed originals draw their own)
+        if (style.shape != "none" && (mono || source == "mono")) {
+            paint.color = blend(pal.panel, pal.a1, 0.32f)
+            drawShape(c, style.shape, RectF(0f, 0f, s, s), paint)
         }
-        return original
+        if (mono) {
+            // the monochrome layer is a 108dp canvas with the glyph in the middle: zoom it to fill the shape
+            val inset = -s * 0.14f
+            icon.setBounds(inset.toInt(), inset.toInt(), (s - inset).toInt(), (s - inset).toInt())
+        } else if (!isPack && source == "mono") {
+            val pad = (s * 0.14f).toInt()
+            icon.setBounds(pad, pad, px - pad, px - pad)
+        } else {
+            icon.setBounds(0, 0, px, px)
+        }
+        icon.draw(c)
+        return BitmapDrawable(ctx.resources, bmp)
     }
 
-    private fun loadPack(pack: String) {
-        if (packPkg == pack) return
-        packPkg = pack
+    private fun drawShape(c: Canvas, shape: String, r: RectF, p: Paint) {
+        when (shape) {
+            "circle" -> c.drawOval(r, p)
+            "rounded" -> c.drawRoundRect(r, r.width() * 0.22f, r.width() * 0.22f, p)
+            else -> { // squircle
+                val w = r.width(); val path = Path()
+                path.moveTo(w / 2, 0f)
+                path.cubicTo(w * 0.95f, 0f, w, w * 0.05f, w, w / 2)
+                path.cubicTo(w, w * 0.95f, w * 0.95f, w, w / 2, w)
+                path.cubicTo(w * 0.05f, w, 0f, w * 0.95f, 0f, w / 2)
+                path.cubicTo(0f, w * 0.05f, w * 0.05f, 0f, w / 2, 0f)
+                path.close(); c.drawPath(path, p)
+            }
+        }
+    }
+
+    private fun loadPack(pack: String): Pair<Resources?, Map<String, String>> {
+        packs[pack]?.let { return it }
         val map = HashMap<String, String>()
+        var res: Resources? = null
         try {
-            val res = pm.getResourcesForApplication(pack)
-            packRes = res
+            res = pm.getResourcesForApplication(pack)
             @SuppressLint("DiscouragedApi")
             val id = res.getIdentifier("appfilter", "xml", pack)
             val parser: XmlPullParser = if (id != 0) res.getXml(id) else {
@@ -113,19 +178,21 @@ class IconProvider(private val ctx: Context) {
                 }
                 ev = parser.next()
             }
-        } catch (e: Exception) {
-            packRes = null
-        }
-        packMap = map
+        } catch (e: Exception) { }
+        val r = res to map
+        packs[pack] = r
+        return r
     }
+
+    fun packHas(pkg: String, pack: String): Boolean = fromPack(pkg, pack) != null
 
     @SuppressLint("DiscouragedApi", "UseCompatLoadingForDrawables")
     private fun fromPack(pkg: String, pack: String): Drawable? {
-        loadPack(pack)
-        val res = packRes ?: return null
+        val (res, map) = loadPack(pack)
+        if (res == null) return null
         val launch: ComponentName? = pm.getLaunchIntentForPackage(pkg)?.component
-        val name = launch?.let { packMap["ComponentInfo{${it.packageName}/${it.className}}"] }
-            ?: packMap.entries.firstOrNull { it.key.startsWith("ComponentInfo{$pkg/") }?.value
+        val name = launch?.let { map["ComponentInfo{${it.packageName}/${it.className}}"] }
+            ?: map.entries.firstOrNull { it.key.startsWith("ComponentInfo{$pkg/") }?.value
             ?: return null
         val id = res.getIdentifier(name, "drawable", pack)
         if (id == 0) return null

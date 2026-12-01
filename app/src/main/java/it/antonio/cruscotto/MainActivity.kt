@@ -3,16 +3,13 @@ package it.antonio.cruscotto
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.AlertDialog
-import android.bluetooth.BluetoothManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import android.graphics.Color
+import android.content.res.ColorStateList
 import android.graphics.Outline
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.location.Geocoder
 import android.location.Location
 import android.location.LocationManager
@@ -20,7 +17,6 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
-import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -41,7 +37,6 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Locale
-import kotlin.math.ceil
 
 class MainActivity : Activity() {
 
@@ -49,35 +44,33 @@ class MainActivity : Activity() {
         var current: MainActivity? = null
         private const val ANZIO_LAT = 41.4475
         private const val ANZIO_LON = 12.6270
-        private val DEFAULT_APPS = listOf("com.google.android.youtube", "com.spotify.music", "com.waze", "com.google.android.apps.maps")
     }
 
     private lateinit var prefs: SharedPreferences
     private lateinit var font: Typeface
     private var palette: Palette = Themes.all[0]
+    private var glass = 1
     private val handler = Handler(Looper.getMainLooper())
     private val icons by lazy { IconProvider(this) }
 
-    private lateinit var root: LinearLayout
+    private lateinit var backdrop: BackdropView
+    private lateinit var content: LinearLayout
     private lateinit var clockCard: FrameLayout
     private lateinit var clock: ClockView
-    private lateinit var gear: ImageButton
     private lateinit var weatherView: WeatherView
     private lateinit var mediaCard: LinearLayout
-    private lateinit var art: ImageView
+    private lateinit var art: SquareImageView
     private lateinit var title: TextView
     private lateinit var artist: TextView
     private lateinit var progress: ProgressBar
     private lateinit var prevBtn: ImageButton
     private lateinit var playBtn: ImageButton
     private lateinit var nextBtn: ImageButton
-    private lateinit var appsCard: LinearLayout
+    private lateinit var strip: LinearLayout
 
     private var weather: Weather? = null
     private var controller: MediaController? = null
     private var sessionsListening = false
-
-    private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
 
     // ---------- lifecycle ----------
 
@@ -101,8 +94,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         hideBars()
+        clock.face = prefs.getInt("face", 0)
         applyTheme()
-        buildApps()
         connectMedia()
         handler.removeCallbacks(weatherLoop); handler.post(weatherLoop)
         handler.removeCallbacks(progressLoop); handler.post(progressLoop)
@@ -142,13 +135,7 @@ class MainActivity : Activity() {
 
     // ---------- layout ----------
 
-    private fun card(color: Int, radius: Float = 28f): GradientDrawable = GradientDrawable().apply {
-        setColor(color); cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1f), Color.argb(23, 255, 255, 255))
-    }
-
-    private fun lp(w: Int, h: Int, weight: Float = 0f, margin: Int = 0) =
-        LinearLayout.LayoutParams(w, h, weight).apply { setMargins(margin, margin, margin, margin) }
+    private fun lp(w: Int, h: Int, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight)
 
     private fun roundClip(v: View, radius: Float) {
         v.outlineProvider = object : ViewOutlineProvider() {
@@ -160,49 +147,51 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
-        val gap = dp(7f)
-        root = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(gap, gap, gap, gap)
+        val gap = dp(8f)
+        val root = FrameLayout(this)
+        backdrop = BackdropView(this)
+        root.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
+
+        content = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        root.addView(content, FrameLayout.LayoutParams(-1, -1))
+        // keep clear of the camera hole and rounded corners of the S25
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            val cut = insets.getInsets(WindowInsets.Type.displayCutout())
+            content.setPadding(gap + cut.left, gap + cut.top, gap + cut.right, gap + cut.bottom)
+            insets
         }
 
-        // clock column
+        // 1. clock
         clockCard = FrameLayout(this)
         clock = ClockView(this, font)
-        clock.face = prefs.getInt("face", 0)
         clock.setOnClickListener {
             clock.face = clock.face + 1
             prefs.edit().putInt("face", clock.face).apply()
         }
+        clock.setOnLongClickListener { openSettings(); true }
         clockCard.addView(clock, FrameLayout.LayoutParams(-1, -1))
-        gear = ImageButton(this).apply {
-            background = null
-            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
-            contentDescription = "Impostazioni"
-            setOnClickListener { openSettings() }
-        }
-        clockCard.addView(gear, FrameLayout.LayoutParams(dp(48f), dp(48f)).apply { setMargins(dp(8f), dp(8f), 0, 0) })
-        root.addView(clockCard, lp(0, -1, 1f, gap))
+        content.addView(clockCard, lp(0, -1, 1f))
 
-        // weather column
+        // 2. weather
         weatherView = WeatherView(this, font)
         weatherView.setOnClickListener {
             handler.removeCallbacks(weatherLoop); handler.post(weatherLoop)
             Toast.makeText(this, "Aggiorno il meteo…", Toast.LENGTH_SHORT).show()
         }
-        root.addView(weatherView, lp(0, -1, 2f, gap))
+        content.addView(weatherView, lp(0, -1, 2f).apply { leftMargin = gap })
 
-        // right column: player + apps
-        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // 3. player: whole square cover, then title, progress, controls
         mediaCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12f), dp(12f), dp(12f), dp(10f))
+            setOnClickListener { openPlayerApp() }
         }
-        art = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        roundClip(art, 20f)
+        val artBox = FrameLayout(this)
+        art = SquareImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        roundClip(art, 18f)
         art.setOnClickListener { openPlayerApp() }
-        mediaCard.setOnClickListener { openPlayerApp() }
-        mediaCard.addView(art, LinearLayout.LayoutParams(-1, 0, 1f))
+        artBox.addView(art, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        mediaCard.addView(artBox, lp(-1, 0, 1f))
         title = TextView(this).apply {
             textSize = 16f; typeface = font; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             setPadding(0, dp(8f), 0, 0)
@@ -210,100 +199,101 @@ class MainActivity : Activity() {
         artist = TextView(this).apply { textSize = 13f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         mediaCard.addView(title); mediaCard.addView(artist)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000 }
-        mediaCard.addView(progress, LinearLayout.LayoutParams(-1, dp(10f)).apply { topMargin = dp(4f) })
+        mediaCard.addView(progress, lp(-1, dp(8f)).apply { topMargin = dp(6f) })
         val ctl = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         prevBtn = ImageButton(this); playBtn = ImageButton(this); nextBtn = ImageButton(this)
+        for (b in listOf(prevBtn, playBtn, nextBtn)) { b.scaleType = ImageView.ScaleType.FIT_CENTER; b.setPadding(dp(10f), dp(10f), dp(10f), dp(10f)) }
         prevBtn.setOnClickListener { controller?.transportControls?.skipToPrevious() }
         nextBtn.setOnClickListener { controller?.transportControls?.skipToNext() }
         playBtn.setOnClickListener { togglePlay() }
-        ctl.addView(prevBtn, LinearLayout.LayoutParams(dp(44f), dp(44f)))
-        ctl.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        ctl.addView(playBtn, LinearLayout.LayoutParams(dp(52f), dp(52f)))
-        ctl.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        ctl.addView(nextBtn, LinearLayout.LayoutParams(dp(44f), dp(44f)))
-        mediaCard.addView(ctl, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6f) })
-        right.addView(mediaCard, lp(-1, 0, 1.5f, 0).apply { bottomMargin = gap })
+        ctl.addView(prevBtn, lp(dp(42f), dp(42f)))
+        ctl.addView(View(this), lp(0, 1, 1f))
+        ctl.addView(playBtn, lp(dp(50f), dp(50f)))
+        ctl.addView(View(this), lp(0, 1, 1f))
+        ctl.addView(nextBtn, lp(dp(42f), dp(42f)))
+        mediaCard.addView(ctl, lp(-1, -2).apply { topMargin = dp(6f) })
+        content.addView(mediaCard, lp(0, -1, 1f).apply { leftMargin = gap })
 
-        appsCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
-        }
-        right.addView(appsCard, lp(-1, 0, 1f, 0).apply { topMargin = gap })
-        root.addView(right, lp(0, -1, 1f, gap))
+        // 4. app strip: four slots + settings
+        strip = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(strip, lp(dp(84f), -1).apply { leftMargin = gap })
 
         setContentView(root)
     }
 
     private fun applyTheme() {
+        glass = prefs.getInt("glass", 1)
         val base = Themes.byKey(prefs.getString("theme", null))
         palette = base.tinted(weather?.kind, weather?.day ?: true)
-        root.setBackgroundColor(palette.bg)
+        val a = Glass.panelAlpha(glass)
         window.decorView.setBackgroundColor(palette.bg)
-        clockCard.background = card(palette.panel)
+        backdrop.palette = palette
+        backdrop.animated = prefs.getBoolean("bgAnim", true)
+        clockCard.background = glassCard(palette.panel, a)
         clock.palette = palette
         weatherView.palette = palette
-        gear.setImageDrawable(Glyph(Glyph.SETTINGS, palette.mute))
-        mediaCard.background = card(palette.panel)
-        appsCard.background = card(palette.panel)
+        weatherView.skyAlpha = Glass.skyAlpha(glass)
+        roundClip(weatherView, 28f)
+        mediaCard.background = glassCard(palette.panel, a)
         title.setTextColor(palette.ink)
         artist.setTextColor(palette.mute)
-        progress.progressTintList = android.content.res.ColorStateList.valueOf(palette.a2)
-        progress.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(withAlpha(palette.ink, 40))
-        prevBtn.background = card(withAlpha(palette.ink, 16), 22f)
-        nextBtn.background = card(withAlpha(palette.ink, 16), 22f)
-        playBtn.background = card(palette.a1, 26f)
+        progress.progressTintList = ColorStateList.valueOf(palette.a2)
+        progress.progressBackgroundTintList = ColorStateList.valueOf(withAlpha(palette.ink, 40))
+        prevBtn.background = glassCard(palette.ink, 20, 21f)
+        nextBtn.background = glassCard(palette.ink, 20, 21f)
+        playBtn.background = glassCard(palette.a1, 255, 25f)
         prevBtn.setImageDrawable(Glyph(Glyph.PREV, palette.ink))
         nextBtn.setImageDrawable(Glyph(Glyph.NEXT, palette.ink))
         updateMedia()
+        buildStrip()
     }
 
-    // ---------- apps ----------
+    // ---------- app strip ----------
 
-    private fun chosenApps(): MutableList<String> {
-        val saved = prefs.getString("apps", null)
-        val list = saved?.split(",")?.filter { it.isNotBlank() } ?: DEFAULT_APPS
-        return list.filter { packageManager.getLaunchIntentForPackage(it) != null }.toMutableList()
-    }
-
-    private fun buildApps() {
-        appsCard.removeAllViews()
-        val apps = chosenApps()
-        val tiles: List<String?> = apps + listOf(null)
-        val cols = 3
-        val rows = ceil(tiles.size / cols.toDouble()).toInt()
-        val mode = prefs.getString("icons", "mono") ?: "mono"
-        for (r in 0 until rows) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (c in 0 until cols) {
-                val i = r * cols + c
-                if (i >= tiles.size) {
-                    row.addView(View(this), lp(0, -1, 1f, dp(4f)))
-                    continue
-                }
-                val pkg = tiles[i]
-                val tile = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    background = card(blend(palette.panel, palette.a1, 0.2f), 22f)
-                }
-                val iv = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
-                val tv = TextView(this).apply { textSize = 11f; setTextColor(palette.a2); maxLines = 1; gravity = Gravity.CENTER; ellipsize = TextUtils.TruncateAt.END }
-                if (pkg == null) {
-                    iv.setImageDrawable(Glyph(Glyph.PLUS, palette.a2))
-                    tv.text = "Aggiungi"
-                    tile.setOnClickListener { pickApps() }
-                } else {
-                    iv.setImageDrawable(icons.icon(pkg, mode, palette))
-                    tv.text = icons.label(pkg)
-                    tile.setOnClickListener { launch(pkg) }
-                    tile.setOnLongClickListener { confirmRemove(pkg); true }
-                }
-                tile.addView(iv, LinearLayout.LayoutParams(dp(40f), dp(40f)))
-                tile.addView(tv, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(4f), dp(2f), dp(4f), 0) })
-                row.addView(tile, lp(0, -1, 1f, dp(4f)))
+    private fun buildStrip() {
+        strip.removeAllViews()
+        val style = IconStyle.from(prefs)
+        val iconDp = when (style.size) { 0 -> 34f; 2 -> 50f; else -> 42f }
+        val px = dp(iconDp)
+        val slots = prefs.slots()
+        val a = Glass.panelAlpha(glass)
+        for ((i, pkg) in slots.withIndex()) {
+            val installed = pkg.isNotEmpty() && packageManager.getLaunchIntentForPackage(pkg) != null
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = glassCard(palette.panel, a, 22f)
             }
-            appsCard.addView(row, LinearLayout.LayoutParams(-1, 0, 1f))
+            val iv = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+            val tv = TextView(this).apply {
+                textSize = 11f; setTextColor(palette.a2); maxLines = 1; gravity = Gravity.CENTER
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            if (!installed) {
+                iv.setImageDrawable(Glyph(Glyph.PLUS, palette.a2))
+                tv.text = "Aggiungi"
+                iv.alpha = 0.8f
+                tile.setOnClickListener { pickAppFor(i) }
+            } else {
+                val src = prefs.getString("ov:$pkg", null) ?: style.source
+                iv.setImageDrawable(icons.render(pkg, src, style, palette, px))
+                tv.text = icons.label(pkg)
+                tile.setOnClickListener { launch(pkg) }
+                tile.setOnLongClickListener { slotMenu(i, pkg); true }
+            }
+            tile.addView(iv, lp(px, px))
+            if (style.labels || !installed) tile.addView(tv, lp(-1, -2).apply { setMargins(dp(4f), dp(4f), dp(4f), 0) })
+            strip.addView(tile, lp(-1, 0, 1f).apply { bottomMargin = dp(8f) })
         }
+        val gear = ImageButton(this).apply {
+            setImageDrawable(Glyph(Glyph.SETTINGS, palette.ink))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
+            background = glassCard(palette.panel, a, 22f)
+            contentDescription = "Impostazioni"
+            setOnClickListener { openSettings() }
+        }
+        strip.addView(gear, lp(-1, dp(46f)))
     }
 
     private fun launch(pkg: String) {
@@ -311,37 +301,54 @@ class MainActivity : Activity() {
         startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    private fun dialog() = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-
-    private fun confirmRemove(pkg: String) {
-        dialog().setTitle("Togliere ${icons.label(pkg)}?")
-            .setPositiveButton("Togli") { _, _ ->
-                val list = chosenApps(); list.remove(pkg)
-                prefs.edit().putString("apps", list.joinToString(",")).apply()
-                buildApps()
-            }
-            .setNegativeButton("Annulla", null).show()
-    }
-
-    private fun pickApps() {
+    private fun launchableApps(): List<Pair<String, String>> {
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val all = packageManager.queryIntentActivities(launcher, 0)
+        return packageManager.queryIntentActivities(launcher, 0)
             .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
             .filter { it.first != packageName }
             .distinctBy { it.first }
             .sortedBy { it.second.lowercase() }
-        val current = chosenApps()
-        val checked = BooleanArray(all.size) { all[it].first in current }
-        dialog().setTitle("App da mostrare (max 8)")
-            .setMultiChoiceItems(all.map { it.second }.toTypedArray(), checked) { _, i, b -> checked[i] = b }
-            .setPositiveButton("Salva") { _, _ ->
-                val picked = all.indices.filter { checked[it] }.map { all[it].first }
-                val ordered = current.filter { it in picked } + picked.filter { it !in current }
-                if (ordered.size > 8) Toast.makeText(this, "Ne tengo 8, le prime scelte", Toast.LENGTH_SHORT).show()
-                prefs.edit().putString("apps", ordered.take(8).joinToString(",")).apply()
-                buildApps()
+    }
+
+    private fun pickAppFor(slot: Int) {
+        val all = launchableApps()
+        dialog().setTitle("Scegli l'app")
+            .setItems(all.map { it.second }.toTypedArray()) { _, i ->
+                val s = prefs.slots(); s[slot] = all[i].first; prefs.saveSlots(s); buildStrip()
             }
             .setNegativeButton("Annulla", null).show()
+    }
+
+    private fun slotMenu(slot: Int, pkg: String) {
+        dialog().setTitle(icons.label(pkg))
+            .setItems(arrayOf("Cambia app", "Cambia icona di questa app", "Togli")) { _, w ->
+                when (w) {
+                    0 -> pickAppFor(slot)
+                    1 -> pickIconFor(pkg)
+                    else -> { val s = prefs.slots(); s[slot] = ""; prefs.saveSlots(s); buildStrip() }
+                }
+            }.show()
+    }
+
+    private fun pickIconFor(pkg: String) {
+        Toast.makeText(this, "Cerco l'icona nei tuoi pacchetti…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val packs = icons.iconPacks().filter { icons.packHas(pkg, it.first) }
+            handler.post {
+                val keys = listOf("", "mono", "orig") + packs.map { "pack:" + it.first }
+                val labels = listOf("Come le altre (stile generale)", "Monocromatica a tema", "Originale") + packs.map { it.second }
+                dialog().setTitle("Icona di ${icons.label(pkg)}")
+                    .setItems(labels.toTypedArray()) { _, i ->
+                        if (keys[i].isEmpty()) prefs.edit().remove("ov:$pkg").apply()
+                        else prefs.edit().putString("ov:$pkg", keys[i]).apply()
+                        buildStrip()
+                    }.show()
+            }
+        }.start()
+    }
+
+    private fun openSettings() {
+        startActivity(Intent(this, SettingsActivity::class.java))
     }
 
     // ---------- media (Spotify etc.) ----------
@@ -380,7 +387,7 @@ class MainActivity : Activity() {
         val c = list.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
             ?: list.firstOrNull { it.packageName == "com.spotify.music" }
             ?: list.firstOrNull()
-        if (c?.sessionToken == controller?.sessionToken && c != null) return
+        if (c != null && c.sessionToken == controller?.sessionToken) return
         controller?.unregisterCallback(mediaCallback)
         controller = c
         c?.registerCallback(mediaCallback, handler)
@@ -392,15 +399,15 @@ class MainActivity : Activity() {
         val c = controller
         val playing = c?.playbackState?.state == PlaybackState.STATE_PLAYING
         playBtn.setImageDrawable(Glyph(if (playing) Glyph.PAUSE else Glyph.PLAY, palette.bg))
+        val emptyArt = glassCard(blend(palette.panel, palette.a1, 0.35f), 255, 18f)
         if (c == null) {
-            art.setImageDrawable(null)
-            art.background = card(blend(palette.panel, palette.a1, 0.35f), 20f)
+            art.setImageDrawable(null); art.background = emptyArt
             if (!notifAccess()) {
                 title.text = "Collega Spotify"
                 artist.text = "Tocca qui e attiva l'accesso alle notifiche"
             } else {
                 title.text = "Niente in riproduzione"
-                artist.text = "Tocca la copertina per aprire Spotify"
+                artist.text = "Tocca per aprire Spotify"
             }
             progress.progress = 0
             return
@@ -411,9 +418,7 @@ class MainActivity : Activity() {
         val bmp = m?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: m?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: m?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-        if (bmp != null) { art.background = null; art.setImageBitmap(bmp) } else {
-            art.setImageDrawable(null); art.background = card(blend(palette.panel, palette.a1, 0.35f), 20f)
-        }
+        if (bmp != null) { art.background = null; art.setImageBitmap(bmp) } else { art.setImageDrawable(null); art.background = emptyArt }
     }
 
     private val progressLoop = object : Runnable {
@@ -434,18 +439,15 @@ class MainActivity : Activity() {
 
     private fun togglePlay() {
         val c = controller
-        if (c == null) { if (!notifAccess()) openNotifAccess() else openPlayerApp(); return }
+        if (c == null) { openPlayerApp(); return }
         if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause() else c.transportControls.play()
     }
 
     private fun openPlayerApp() {
-        if (controller == null && !notifAccess()) { openNotifAccess(); return }
-        val pkg = controller?.packageName ?: "com.spotify.music"
-        launch(pkg)
-    }
-
-    private fun openNotifAccess() {
-        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        if (controller == null && !notifAccess()) {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); return
+        }
+        launch(controller?.packageName ?: "com.spotify.music")
     }
 
     // ---------- weather ----------
@@ -494,92 +496,4 @@ class MainActivity : Activity() {
     }
 
     private val retry = Runnable { Thread { loadWeather() }.start() }
-
-    // ---------- settings ----------
-
-    private fun openSettings() {
-        val items = arrayOf("Tema colori", "Icone delle app", "Auto: Bluetooth per l'avvio automatico", "Permessi", "Chiudi il cruscotto")
-        dialog().setTitle("Cruscotto 3008")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> pickTheme()
-                    1 -> pickIcons()
-                    2 -> pickCar()
-                    3 -> permissionsDialog()
-                    4 -> finish()
-                }
-            }.show()
-    }
-
-    private fun pickTheme() {
-        val cur = Themes.all.indexOfFirst { it.key == prefs.getString("theme", "terracotta") }.coerceAtLeast(0)
-        dialog().setTitle("Tema colori")
-            .setSingleChoiceItems(Themes.all.map { it.label }.toTypedArray(), cur) { d, i ->
-                prefs.edit().putString("theme", Themes.all[i].key).apply()
-                applyTheme(); buildApps(); d.dismiss()
-            }.show()
-    }
-
-    private fun pickIcons() {
-        val packs = icons.iconPacks()
-        val keys = listOf("mono", "orig") + packs.map { "pack:" + it.first }
-        val labels = listOf("Monocromatiche, colori del tema", "Originali") + packs.map { it.second }
-        val cur = keys.indexOf(prefs.getString("icons", "mono")).coerceAtLeast(0)
-        dialog().setTitle(if (packs.isEmpty()) "Icone (nessun pacchetto trovato)" else "Icone · ${packs.size} pacchetti trovati")
-            .setSingleChoiceItems(labels.toTypedArray(), cur) { d, i ->
-                prefs.edit().putString("icons", keys[i]).apply()
-                buildApps(); d.dismiss()
-            }.show()
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun pickCar() {
-        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 2)
-            Toast.makeText(this, "Consenti i dispositivi nelle vicinanze, poi riapri questa voce", Toast.LENGTH_LONG).show()
-            return
-        }
-        val devices = getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices?.toList() ?: emptyList()
-        if (devices.isEmpty()) {
-            Toast.makeText(this, "Nessun dispositivo Bluetooth associato", Toast.LENGTH_LONG).show(); return
-        }
-        val saved = prefs.getString("car", "")
-        val names = devices.map { (it.name ?: it.address) + if (it.address == saved) "  ✓" else "" }
-        dialog().setTitle("Qual è la tua auto?")
-            .setItems(names.toTypedArray()) { _, i ->
-                prefs.edit().putString("car", devices[i].address).apply()
-                val msg = if (Settings.canDrawOverlays(this)) "Fatto: si aprirà da solo quando sali in macchina"
-                else "Salvato. Ora consenti \"Mostra sopra altre app\", serve per l'avvio automatico"
-                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-                if (!Settings.canDrawOverlays(this)) openOverlaySettings()
-            }
-            .setNegativeButton("Annulla", null).show()
-    }
-
-    private fun openOverlaySettings() {
-        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-    }
-
-    private fun permissionsDialog() {
-        fun mark(ok: Boolean) = if (ok) "✓ " else "✗ "
-        val loc = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val bt = checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-        val overlay = Settings.canDrawOverlays(this)
-        val notif = notifAccess()
-        val items = arrayOf(
-            mark(loc) + "Posizione (meteo del posto in cui sei)",
-            mark(bt) + "Dispositivi nelle vicinanze (riconoscere l'auto)",
-            mark(overlay) + "Mostra sopra altre app (avvio automatico)",
-            mark(notif) + "Accesso notifiche (vedere e comandare Spotify)"
-        )
-        dialog().setTitle("Permessi")
-            .setItems(items) { _, i ->
-                when (i) {
-                    0 -> requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), 3)
-                    1 -> requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 4)
-                    2 -> openOverlaySettings()
-                    3 -> openNotifAccess()
-                }
-            }.show()
-    }
 }
