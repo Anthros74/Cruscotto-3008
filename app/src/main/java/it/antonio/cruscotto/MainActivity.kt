@@ -57,6 +57,7 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var clockCard: FrameLayout
     private lateinit var clock: ClockView
+    private lateinit var rev: TextView
     private lateinit var weatherView: WeatherView
     private lateinit var mediaCard: LinearLayout
     private lateinit var art: SquareImageView
@@ -154,12 +155,8 @@ class MainActivity : Activity() {
 
         content = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         root.addView(content, FrameLayout.LayoutParams(-1, -1))
-        // keep clear of the camera hole and rounded corners of the S25
-        root.setOnApplyWindowInsetsListener { _, insets ->
-            val cut = insets.getInsets(WindowInsets.Type.displayCutout())
-            content.setPadding(gap + cut.left, gap + cut.top, gap + cut.right, gap + cut.bottom)
-            insets
-        }
+        // same small margin on every side: the camera hole sits over the clock card's corner, which stays empty
+        content.setPadding(gap, gap, gap, gap)
 
         // 1. clock
         clockCard = FrameLayout(this)
@@ -170,6 +167,12 @@ class MainActivity : Activity() {
         }
         clock.setOnLongClickListener { openSettings(); true }
         clockCard.addView(clock, FrameLayout.LayoutParams(-1, -1))
+        rev = TextView(this).apply {
+            textSize = 11f
+            val code = try { packageManager.getPackageInfo(packageName, 0).longVersionCode } catch (e: Exception) { 0L }
+            text = "rev $code"
+        }
+        clockCard.addView(rev, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(12f) })
         content.addView(clockCard, lp(0, -1, 1f))
 
         // 2. weather
@@ -231,6 +234,7 @@ class MainActivity : Activity() {
         backdrop.animated = prefs.getBoolean("bgAnim", true)
         clockCard.background = glassCard(palette.panel, a)
         clock.palette = palette
+        rev.setTextColor(withAlpha(palette.mute, 170))
         weatherView.palette = palette
         weatherView.skyAlpha = Glass.skyAlpha(glass)
         roundClip(weatherView, 28f)
