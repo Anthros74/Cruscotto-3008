@@ -28,12 +28,23 @@ fun Context.glassCard(color: Int, alpha: Int, radius: Float = 28f): GradientDraw
 const val SLOT_COUNT = 4
 const val YOUTUBE = "com.google.android.youtube"
 
-/** Four app slots; empty string = "+" waiting for a choice. Default: only YouTube. */
+/**
+ * Four slots: YouTube plus the family contacts by default.
+ * Values: app package, "contact:<key>/<id>", "find:<name>" (still to look up), or "" for "+".
+ */
 fun SharedPreferences.slots(): MutableList<String> {
-    val raw = getString("slots", null) ?: "$YOUTUBE,,,"
+    val family = Contacts.FAMILY.map { "find:$it" }
+    val raw = getString("slots", null) ?: (listOf(YOUTUBE) + family).joinToString(",")
     val list = raw.split(",").toMutableList()
     while (list.size < SLOT_COUNT) list.add("")
-    return list.take(SLOT_COUNT).toMutableList()
+    val out = list.take(SLOT_COUNT).toMutableList()
+    if (!getBoolean("familyAdded", false)) {
+        // one-time: the empty "+" places become Rosalia, Mattia, Jacopo
+        val todo = family.filter { f -> out.none { it == f } }.toMutableList()
+        for (i in out.indices) if (out[i].isEmpty() && todo.isNotEmpty()) out[i] = todo.removeAt(0)
+        edit().putBoolean("familyAdded", true).putString("slots", out.joinToString(",")).apply()
+    }
+    return out
 }
 
 fun SharedPreferences.saveSlots(list: List<String>) {

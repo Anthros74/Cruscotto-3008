@@ -64,7 +64,7 @@ class SettingsActivity : Activity() {
 
         section("Aspetto")
         row("Tema colori", Themes.byKey(sp.getString("theme", null)).label) {
-            choose("Tema colori", Themes.all.map { it.label }, Themes.all.indexOf(pal)) { sp.edit().putString("theme", Themes.all[it].key).apply() }
+            chooseRich("Tema colori", Themes.all.map { swatch(it) }, Themes.all.indexOf(pal)) { sp.edit().putString("theme", Themes.all[it].key).apply() }
         }
         row("Trasparenza dei moduli", Glass.LEVELS[sp.getInt("glass", 1)]) {
             choose("Trasparenza dei moduli", Glass.LEVELS, sp.getInt("glass", 1)) { sp.edit().putInt("glass", it).apply() }
@@ -98,7 +98,13 @@ class SettingsActivity : Activity() {
         val slots = sp.slots()
         for (i in 0 until SLOT_COUNT) {
             val pkg = slots[i]
-            row("Posto ${i + 1}", if (pkg.isEmpty()) "Vuoto (+)" else icons.label(pkg)) { pickSlot(i) }
+            val shown = when {
+                pkg.isEmpty() -> "Vuoto (+)"
+                pkg.startsWith("find:") -> pkg.removePrefix("find:") + " (da cercare in rubrica)"
+                pkg.startsWith("contact:") -> Contacts.load(this, pkg)?.name ?: "Contatto"
+                else -> icons.label(pkg)
+            }
+            row("Posto ${i + 1}", shown) { pickSlot(i) }
         }
 
         section("Auto")
@@ -115,6 +121,8 @@ class SettingsActivity : Activity() {
         val notif = (Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: "").contains(packageName)
         row("Posizione, per il meteo", ok(loc)) { requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), 1) }
         row("Dispositivi nelle vicinanze, per riconoscere l'auto", ok(bt)) { requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 2) }
+        row("Rubrica, per i contatti di famiglia", ok(Contacts.canRead(this))) { requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 5) }
+        row("Telefono, per chiamare con un tocco", ok(Contacts.canCall(this))) { requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), 6) }
         row("Mostra sopra altre app, per l'avvio automatico", ok(Settings.canDrawOverlays(this))) {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
@@ -127,6 +135,16 @@ class SettingsActivity : Activity() {
 
         section("Versione")
         note("Cruscotto 3008 · " + try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" })
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode in 200 until 200 + SLOT_COUNT && resultCode == RESULT_OK) {
+            Contacts.fromPick(this, data)?.let { val s = sp.slots(); s[requestCode - 200] = it.slotValue(); sp.saveSlots(s) }
+            render()
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -161,6 +179,23 @@ class SettingsActivity : Activity() {
         list.addView(r, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6f) })
     }
 
+    /** "●●● Name" with the theme's own colours, so the list shows what each theme looks like. */
+    private fun swatch(t: Palette): CharSequence {
+        val sb = android.text.SpannableStringBuilder()
+        for (c in listOf(t.a1, t.a2, t.a3, t.panel)) {
+            val st = sb.length; sb.append("● ")
+            sb.setSpan(android.text.style.ForegroundColorSpan(c), st, st + 1, 0)
+        }
+        sb.append("  ").append(t.label)
+        return sb
+    }
+
+    private fun chooseRich(title: String, items: List<CharSequence>, current: Int, onPick: (Int) -> Unit) {
+        dialog().setTitle(title)
+            .setSingleChoiceItems(items.toTypedArray(), current) { d, i -> onPick(i); d.dismiss(); render() }
+            .setNegativeButton("Annulla", null).show()
+    }
+
     private fun choose(title: String, items: List<String>, current: Int, onPick: (Int) -> Unit) {
         dialog().setTitle(title)
             .setSingleChoiceItems(items.toTypedArray(), current) { d, i -> onPick(i); d.dismiss(); render() }
@@ -182,10 +217,14 @@ class SettingsActivity : Activity() {
         val apps = packageManager.queryIntentActivities(launcher, 0)
             .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
             .filter { it.first != packageName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
-        val labels = listOf("Vuoto (+)") + apps.map { it.second }
+        val labels = listOf("Vuoto (+)", "Un contatto della rubrica…") + apps.map { it.second }
         dialog().setTitle("Posto ${slot + 1}")
             .setItems(labels.toTypedArray()) { _, i ->
-                val s = sp.slots(); s[slot] = if (i == 0) "" else apps[i - 1].first; sp.saveSlots(s); render()
+                if (i == 1) {
+                    try { startActivityForResult(Contacts.pickIntent(), 200 + slot) } catch (e: Exception) { }
+                    return@setItems
+                }
+                val s = sp.slots(); s[slot] = if (i == 0) "" else apps[i - 2].first; sp.saveSlots(s); render()
             }.setNegativeButton("Annulla", null).show()
     }
 

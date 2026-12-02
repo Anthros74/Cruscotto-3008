@@ -86,9 +86,14 @@ class MainActivity : Activity() {
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         buildUi()
+        if (prefs.getBoolean("asked", false) && !prefs.getBoolean("askedContacts", false)) {
+            prefs.edit().putBoolean("askedContacts", true).apply()
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE), 10)
+        }
         if (!prefs.getBoolean("asked", false)) {
+            prefs.edit().putBoolean("askedContacts", true).apply()
             prefs.edit().putBoolean("asked", true).apply()
-            requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT), 1)
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE), 1)
         }
     }
 
@@ -125,6 +130,8 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         handler.removeCallbacks(weatherLoop); handler.post(weatherLoop)
+        buildStrip()
+        buildStrip()
     }
 
     private fun hideBars() {
@@ -259,10 +266,9 @@ class MainActivity : Activity() {
         val style = IconStyle.from(prefs)
         val iconDp = when (style.size) { 0 -> 34f; 2 -> 50f; else -> 42f }
         val px = dp(iconDp)
-        val slots = prefs.slots()
+        val slots = resolveSlots()
         val a = Glass.panelAlpha(glass)
-        for ((i, pkg) in slots.withIndex()) {
-            val installed = pkg.isNotEmpty() && packageManager.getLaunchIntentForPackage(pkg) != null
+        for ((i, value) in slots.withIndex()) {
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
@@ -273,20 +279,35 @@ class MainActivity : Activity() {
                 textSize = 11f; setTextColor(palette.a2); maxLines = 1; gravity = Gravity.CENTER
                 ellipsize = TextUtils.TruncateAt.END
             }
-            if (!installed) {
-                iv.setImageDrawable(Glyph(Glyph.PLUS, palette.a2))
-                tv.text = "Aggiungi"
-                iv.alpha = 0.8f
-                tile.setOnClickListener { pickAppFor(i) }
-            } else {
-                val src = prefs.getString("ov:$pkg", null) ?: style.source
-                iv.setImageDrawable(icons.render(pkg, src, style, palette, px))
-                tv.text = icons.label(pkg)
-                tile.setOnClickListener { launch(pkg) }
-                tile.setOnLongClickListener { slotMenu(i, pkg); true }
+            var showLabel = style.labels
+            when {
+                value.startsWith("contact:") || value.startsWith("find:") -> {
+                    val person = Contacts.load(this, value)
+                    val fallback = value.removePrefix("find:").substringBefore(" ")
+                    val colour = blend(palette.panel, palette.a1, 0.55f)
+                    iv.setImageBitmap(Contacts.avatar(this, person, if (value.startsWith("find:")) fallback else "?", colour, palette.ink, px))
+                    tv.text = person?.firstName ?: fallback
+                    showLabel = true
+                    tile.setOnClickListener { callPerson(person, value) }
+                    tile.setOnLongClickListener { contactMenu(i, person, value); true }
+                }
+                value.isNotEmpty() && packageManager.getLaunchIntentForPackage(value) != null -> {
+                    val src = prefs.getString("ov:$value", null) ?: style.source
+                    iv.setImageDrawable(icons.render(value, src, style, palette, px))
+                    tv.text = icons.label(value)
+                    tile.setOnClickListener { launch(value) }
+                    tile.setOnLongClickListener { slotMenu(i, value); true }
+                }
+                else -> {
+                    iv.setImageDrawable(Glyph(Glyph.PLUS, palette.a2))
+                    iv.alpha = 0.8f
+                    tv.text = "Aggiungi"
+                    showLabel = true
+                    tile.setOnClickListener { fillSlot(i) }
+                }
             }
             tile.addView(iv, lp(px, px))
-            if (style.labels || !installed) tile.addView(tv, lp(-1, -2).apply { setMargins(dp(4f), dp(4f), dp(4f), 0) })
+            if (showLabel) tile.addView(tv, lp(-1, -2).apply { setMargins(dp(4f), dp(4f), dp(4f), 0) })
             strip.addView(tile, lp(-1, 0, 1f).apply { bottomMargin = dp(8f) })
         }
         val gear = ImageButton(this).apply {
@@ -298,6 +319,73 @@ class MainActivity : Activity() {
             setOnClickListener { openSettings() }
         }
         strip.addView(gear, lp(-1, dp(46f)))
+    }
+
+    /** Turns "find:Mattia" into the real contact as soon as the address book can be read. */
+    private fun resolveSlots(): List<String> {
+        val s = prefs.slots()
+        if (!Contacts.canRead(this)) return s
+        var changed = false
+        for (i in s.indices) if (s[i].startsWith("find:")) {
+            Contacts.find(this, s[i].removePrefix("find:"))?.let { s[i] = it.slotValue(); changed = true }
+        }
+        if (changed) prefs.saveSlots(s)
+        return s
+    }
+
+    private fun callPerson(person: Person?, value: String) {
+        if (!Contacts.canRead(this) || !Contacts.canCall(this)) {
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE), 10)
+            return
+        }
+        val num = person?.number
+        if (num == null) {
+            Toast.makeText(this, if (value.startsWith("find:")) "Non trovo ${value.removePrefix("find:")} in rubrica: tienilo premuto per sceglierlo" else "Questo contatto non ha un numero", Toast.LENGTH_LONG).show()
+            return
+        }
+        startActivity(Contacts.callIntent(this, num))
+    }
+
+    private fun contactMenu(slot: Int, person: Person?, value: String) {
+        val name = person?.name ?: value.removePrefix("find:")
+        val items = arrayOf("Chiama", "Messaggio", "Scegli un altro contatto", "Metti un'app", "Lascia vuoto")
+        dialog().setTitle(name)
+            .setItems(items) { _, w ->
+                when (w) {
+                    0 -> callPerson(person, value)
+                    1 -> person?.number?.let { startActivity(Contacts.smsIntent(it)) }
+                    2 -> pickContactFor(slot)
+                    3 -> pickAppFor(slot)
+                    else -> setSlot(slot, "")
+                }
+            }.show()
+    }
+
+    private fun setSlot(slot: Int, value: String) {
+        val s = prefs.slots(); s[slot] = value; prefs.saveSlots(s); buildStrip()
+    }
+
+    private fun fillSlot(slot: Int) {
+        dialog().setTitle("Cosa metti qui?")
+            .setItems(arrayOf("Un contatto della rubrica", "Un'app")) { _, w ->
+                if (w == 0) pickContactFor(slot) else pickAppFor(slot)
+            }.show()
+    }
+
+    private fun pickContactFor(slot: Int) {
+        try { startActivityForResult(Contacts.pickIntent(), 200 + slot) } catch (e: Exception) {
+            Toast.makeText(this, "Rubrica non disponibile", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode in 200 until 200 + SLOT_COUNT && resultCode == RESULT_OK) {
+            Contacts.fromPick(this, data)?.let { setSlot(requestCode - 200, it.slotValue()) }
+            if (!Contacts.canRead(this)) requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE), 10)
+        }
     }
 
     private fun launch(pkg: String) {
@@ -317,19 +405,18 @@ class MainActivity : Activity() {
     private fun pickAppFor(slot: Int) {
         val all = launchableApps()
         dialog().setTitle("Scegli l'app")
-            .setItems(all.map { it.second }.toTypedArray()) { _, i ->
-                val s = prefs.slots(); s[slot] = all[i].first; prefs.saveSlots(s); buildStrip()
-            }
+            .setItems(all.map { it.second }.toTypedArray()) { _, i -> setSlot(slot, all[i].first) }
             .setNegativeButton("Annulla", null).show()
     }
 
     private fun slotMenu(slot: Int, pkg: String) {
         dialog().setTitle(icons.label(pkg))
-            .setItems(arrayOf("Cambia app", "Cambia icona di questa app", "Togli")) { _, w ->
+            .setItems(arrayOf("Cambia app", "Metti un contatto", "Cambia icona di questa app", "Lascia vuoto")) { _, w ->
                 when (w) {
                     0 -> pickAppFor(slot)
-                    1 -> pickIconFor(pkg)
-                    else -> { val s = prefs.slots(); s[slot] = ""; prefs.saveSlots(s); buildStrip() }
+                    1 -> pickContactFor(slot)
+                    2 -> pickIconFor(pkg)
+                    else -> setSlot(slot, "")
                 }
             }.show()
     }
