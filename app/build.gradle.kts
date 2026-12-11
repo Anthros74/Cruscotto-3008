@@ -36,3 +36,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+
+dependencies {
+    // only for Material 3 colour science (HCT, tonal palettes, Material You schemes, palette from an image)
+    implementation("com.google.android.material:material:1.12.0")
+}

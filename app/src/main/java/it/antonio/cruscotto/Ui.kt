@@ -13,19 +13,20 @@ fun Context.prefs(): SharedPreferences = getSharedPreferences("cruscotto", Conte
 fun Context.dialog(): AlertDialog.Builder = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
 
 object Glass {
-    val LEVELS = listOf("Leggera", "Media", "Forte")
+    val LEVELS = listOf("Nessuna (Material pieno)", "Leggera", "Media", "Forte")
     /** Panel opacity for each transparency level. */
-    fun panelAlpha(level: Int) = when (level) { 0 -> 215; 2 -> 95; else -> 150 }
-    fun skyAlpha(level: Int) = when (level) { 0 -> 255; 2 -> 180; else -> 220 }
+    fun panelAlpha(level: Int) = when (level) { 0 -> 255; 1 -> 225; 3 -> 110; else -> 165 }
+    fun skyAlpha(level: Int) = when (level) { 0, 1 -> 255; 3 -> 185; else -> 225 }
 }
 
 fun Context.glassCard(color: Int, alpha: Int, radius: Float = 28f): GradientDrawable = GradientDrawable().apply {
     setColor(withAlpha(color, alpha))
     cornerRadius = dp(radius).toFloat()
-    setStroke(dp(1f), Color.argb(34, 255, 255, 255))
+    if (alpha < 250) setStroke(dp(1f), Color.argb(30, 255, 255, 255))  // glass edge only when see-through
 }
 
-const val SLOT_COUNT = 4
+const val SLOT_COUNT = 5
+const val GEMINI = "gemini"
 const val YOUTUBE = "com.google.android.youtube"
 
 /**
@@ -34,8 +35,13 @@ const val YOUTUBE = "com.google.android.youtube"
  */
 fun SharedPreferences.slots(): MutableList<String> {
     val family = Contacts.FAMILY.map { "find:$it" }
-    val raw = getString("slots", null) ?: (listOf(YOUTUBE) + family).joinToString(",")
+    val raw = getString("slots", null) ?: (listOf(YOUTUBE, GEMINI) + family).joinToString(",")
     val list = raw.split(",").toMutableList()
+    if (!getBoolean("geminiAdded", false)) {
+        // one-time: Gemini goes right after YouTube
+        if (GEMINI !in list) list.add(minOf(1, list.size), GEMINI)
+        edit().putBoolean("geminiAdded", true).putString("slots", list.joinToString(",")).apply()
+    }
     while (list.size < SLOT_COUNT) list.add("")
     val out = list.take(SLOT_COUNT).toMutableList()
     if (!getBoolean("familyAdded", false)) {

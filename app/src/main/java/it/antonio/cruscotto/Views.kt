@@ -25,7 +25,7 @@ class SquareImageView(ctx: Context) : ImageView(ctx) {
 
 /** Full-screen backdrop behind the glass modules: deep theme gradient with slow, soft colour glows. */
 class BackdropView(ctx: Context) : View(ctx) {
-    var palette: Palette = Themes.all[0]
+    var palette: Palette = M3.palette("terracotta", "Terracotta", 0xFFE0794F.toInt(), 0)
         set(v) { field = v; base = null; invalidate() }
     var animated = true
         set(v) { field = v; invalidate() }
@@ -54,5 +54,45 @@ class BackdropView(ctx: Context) : View(ctx) {
         }
         p.shader = null
         if (animated) postInvalidateDelayed(66)
+    }
+}
+
+/** Material 3 Expressive wavy progress: the played part is a moving wave, the rest a flat track. */
+class WavyProgress(ctx: Context) : View(ctx) {
+    var progress = 0f
+        set(v) { field = v.coerceIn(0f, 1f); invalidate() }
+    var playing = false
+        set(v) { field = v; invalidate() }
+    var active = 0
+    var track = 0
+
+    private val d = resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val path = android.graphics.Path()
+    private val start = System.currentTimeMillis()
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat(); val cy = height / 2f
+        val sw = 4 * d
+        p.strokeWidth = sw
+        val end = sw / 2 + (w - sw) * progress
+        val amp = if (playing) 3 * d else 0f
+        val wl = 26 * d
+        val phase = (System.currentTimeMillis() - start) / 1000f * 2f * Math.PI.toFloat()
+        path.reset()
+        var x = sw / 2
+        path.moveTo(x, cy)
+        while (x < end) {
+            x = min(end, x + 2 * d)
+            path.lineTo(x, cy + amp * sin(x / wl * 2 * Math.PI.toFloat() - phase))
+        }
+        p.color = active
+        if (end > sw) canvas.drawPath(path, p)
+        p.color = track
+        if (end + 8 * d < w - sw / 2) canvas.drawLine(end + 8 * d, cy, w - sw / 2, cy, p)
+        p.style = Paint.Style.FILL; p.color = active
+        canvas.drawCircle(w - sw / 2, cy, sw / 2, p)
+        p.style = Paint.Style.STROKE
+        if (playing) postInvalidateDelayed(33)
     }
 }

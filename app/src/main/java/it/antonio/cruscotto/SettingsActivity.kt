@@ -43,9 +43,11 @@ class SettingsActivity : Activity() {
 
     override fun onResume() { super.onResume(); render() }
 
-    private val pal get() = Themes.byKey(sp.getString("theme", null))
+    private var palCache: Palette? = null
+    private val pal: Palette get() = palCache ?: M3.base(this, sp).also { palCache = it }
 
     private fun render() {
+        palCache = null
         val p = pal
         window.decorView.setBackgroundColor(p.bg)
         list.removeAllViews()
@@ -62,19 +64,33 @@ class SettingsActivity : Activity() {
         })
         list.addView(head)
 
-        section("Aspetto")
-        row("Tema colori", Themes.byKey(sp.getString("theme", null)).label) {
-            chooseRich("Tema colori", Themes.all.map { swatch(it) }, Themes.all.indexOf(pal)) { sp.edit().putString("theme", Themes.all[it].key).apply() }
+        section("Colori Material 3")
+        val src = sp.getString("colorSource", "cover") ?: "cover"
+        row("Da dove prendere i colori", M3.SOURCES.firstOrNull { it.first == src }?.second ?: "") {
+            choose("Da dove prendere i colori", M3.SOURCES.map { it.second }, M3.SOURCES.indexOfFirst { it.first == src }) {
+                sp.edit().putString("colorSource", M3.SOURCES[it].first).apply()
+            }
         }
-        row("Trasparenza dei moduli", Glass.LEVELS[sp.getInt("glass", 1)]) {
+        val style = sp.getInt("schemeStyle", 0)
+        val presetKey = sp.getString("theme", null)
+        row(if (src == "preset") "Tema" else "Tema quando non c'è musica", M3.preset(presetKey).label) {
+            val all = M3.PRESETS.map { M3.palette(it.key, it.label, it.seed, style) }
+            chooseRich("Tema", all.map { swatch(it) }, M3.PRESETS.indexOf(M3.preset(presetKey))) { sp.edit().putString("theme", M3.PRESETS[it].key).apply() }
+        }
+        row("Stile dei colori", M3.STYLES[style.coerceIn(0, 3)]) {
+            choose("Stile dei colori", M3.STYLES, style) { sp.edit().putInt("schemeStyle", it).apply() }
+        }
+        note("Con \"Copertina della musica\" tutta la plancia cambia colore a ogni brano, come fa Android con lo sfondo.")
+        row("Trasparenza dei moduli", Glass.LEVELS[sp.getInt("glass", 1).coerceIn(0, 3)]) {
             choose("Trasparenza dei moduli", Glass.LEVELS, sp.getInt("glass", 1)) { sp.edit().putInt("glass", it).apply() }
         }
         row("Sfondo", if (sp.getBoolean("bgAnim", true)) "Animato" else "Fermo") {
             choose("Sfondo", listOf("Animato", "Fermo"), if (sp.getBoolean("bgAnim", true)) 0 else 1) { sp.edit().putBoolean("bgAnim", it == 0).apply() }
         }
-        val faces = listOf("Cifre grandi (stile Pixel)", "Anello dei secondi", "Analogico")
-        row("Quadrante dell'orologio", faces[sp.getInt("face", 0) % 3]) {
-            choose("Quadrante", faces, sp.getInt("face", 0) % 3) { sp.edit().putInt("face", it).apply() }
+        val faces = ClockView.FACES
+        val face = sp.getInt("face", 0).coerceIn(0, faces.size - 1)
+        row("Quadrante dell'orologio", faces[face]) {
+            choose("Quadrante", faces, face) { sp.edit().putInt("face", it).apply() }
         }
 
         section("Icone")
@@ -100,6 +116,7 @@ class SettingsActivity : Activity() {
             val pkg = slots[i]
             val shown = when {
                 pkg.isEmpty() -> "Vuoto (+)"
+                pkg == GEMINI -> "Gemini"
                 pkg.startsWith("find:") -> pkg.removePrefix("find:") + " (da cercare in rubrica)"
                 pkg.startsWith("contact:") -> Contacts.load(this, pkg)?.name ?: "Contatto"
                 else -> icons.label(pkg)
@@ -182,7 +199,7 @@ class SettingsActivity : Activity() {
     /** "●●● Name" with the theme's own colours, so the list shows what each theme looks like. */
     private fun swatch(t: Palette): CharSequence {
         val sb = android.text.SpannableStringBuilder()
-        for (c in listOf(t.a1, t.a2, t.a3, t.panel)) {
+        for (c in listOf(t.a1, t.a2, t.a3) + t.tiles.take(3).map { it.first }) {
             val st = sb.length; sb.append("● ")
             sb.setSpan(android.text.style.ForegroundColorSpan(c), st, st + 1, 0)
         }
@@ -217,14 +234,14 @@ class SettingsActivity : Activity() {
         val apps = packageManager.queryIntentActivities(launcher, 0)
             .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
             .filter { it.first != packageName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
-        val labels = listOf("Vuoto (+)", "Un contatto della rubrica…") + apps.map { it.second }
+        val labels = listOf("Vuoto (+)", "Un contatto della rubrica…", "Gemini") + apps.map { it.second }
         dialog().setTitle("Posto ${slot + 1}")
             .setItems(labels.toTypedArray()) { _, i ->
                 if (i == 1) {
                     try { startActivityForResult(Contacts.pickIntent(), 200 + slot) } catch (e: Exception) { }
                     return@setItems
                 }
-                val s = sp.slots(); s[slot] = if (i == 0) "" else apps[i - 2].first; sp.saveSlots(s); render()
+                val s = sp.slots(); s[slot] = when (i) { 0 -> ""; 2 -> GEMINI; else -> apps[i - 3].first }; sp.saveSlots(s); render()
             }.setNegativeButton("Annulla", null).show()
     }
 

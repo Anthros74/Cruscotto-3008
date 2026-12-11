@@ -33,7 +33,6 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Locale
@@ -48,7 +47,12 @@ class MainActivity : Activity() {
 
     private lateinit var prefs: SharedPreferences
     private lateinit var font: Typeface
-    private var palette: Palette = Themes.all[0]
+    private var palette: Palette = M3.palette("terracotta", "Terracotta", 0xFFE0794F.toInt(), 0)
+    private var themeAnim: android.animation.ValueAnimator? = null
+    private var coverSeed: Int? = null
+    private var coverKey: String? = null
+    private val tileViews = ArrayList<Pair<View, TextView>>()
+    private lateinit var gearBtn: ImageButton
     private var glass = 1
     private val handler = Handler(Looper.getMainLooper())
     private val icons by lazy { IconProvider(this) }
@@ -63,7 +67,7 @@ class MainActivity : Activity() {
     private lateinit var art: SquareImageView
     private lateinit var title: TextView
     private lateinit var artist: TextView
-    private lateinit var progress: ProgressBar
+    private lateinit var progress: WavyProgress
     private lateinit var prevBtn: ImageButton
     private lateinit var playBtn: ImageButton
     private lateinit var nextBtn: ImageButton
@@ -131,7 +135,6 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         handler.removeCallbacks(weatherLoop); handler.post(weatherLoop)
         buildStrip()
-        buildStrip()
     }
 
     private fun hideBars() {
@@ -180,13 +183,21 @@ class MainActivity : Activity() {
             text = "rev $code"
         }
         clockCard.addView(rev, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(12f) })
+        gearBtn = ImageButton(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            contentDescription = "Impostazioni"
+            setOnClickListener { openSettings() }
+        }
+        clockCard.addView(gearBtn, FrameLayout.LayoutParams(dp(42f), dp(42f), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(10f), dp(10f), 0) })
         content.addView(clockCard, lp(0, -1, 1f))
 
         // 2. weather
         weatherView = WeatherView(this, font)
-        weatherView.setOnClickListener {
+        weatherView.setOnClickListener { weatherView.nextPage() }
+        weatherView.setOnLongClickListener {
             handler.removeCallbacks(weatherLoop); handler.post(weatherLoop)
-            Toast.makeText(this, "Aggiorno il meteo…", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Aggiorno il meteo…", Toast.LENGTH_SHORT).show(); true
         }
         content.addView(weatherView, lp(0, -1, 2f).apply { leftMargin = gap })
 
@@ -208,8 +219,8 @@ class MainActivity : Activity() {
         }
         artist = TextView(this).apply { textSize = 13f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         mediaCard.addView(title); mediaCard.addView(artist)
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000 }
-        mediaCard.addView(progress, lp(-1, dp(8f)).apply { topMargin = dp(6f) })
+        progress = WavyProgress(this)
+        mediaCard.addView(progress, lp(-1, dp(14f)).apply { topMargin = dp(4f) })
         val ctl = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         prevBtn = ImageButton(this); playBtn = ImageButton(this); nextBtn = ImageButton(this)
         for (b in listOf(prevBtn, playBtn, nextBtn)) { b.scaleType = ImageView.ScaleType.FIT_CENTER; b.setPadding(dp(10f), dp(10f), dp(10f), dp(10f)) }
@@ -218,88 +229,125 @@ class MainActivity : Activity() {
         playBtn.setOnClickListener { togglePlay() }
         ctl.addView(prevBtn, lp(dp(42f), dp(42f)))
         ctl.addView(View(this), lp(0, 1, 1f))
-        ctl.addView(playBtn, lp(dp(50f), dp(50f)))
+        ctl.addView(playBtn, lp(dp(56f), dp(56f)))
         ctl.addView(View(this), lp(0, 1, 1f))
         ctl.addView(nextBtn, lp(dp(42f), dp(42f)))
         mediaCard.addView(ctl, lp(-1, -2).apply { topMargin = dp(6f) })
         content.addView(mediaCard, lp(0, -1, 1f).apply { leftMargin = gap })
 
-        // 4. app strip: four slots + settings
+        // 4. app strip: YouTube, Gemini and the family, each tile in its own colour
         strip = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(strip, lp(dp(84f), -1).apply { leftMargin = gap })
 
         setContentView(root)
     }
 
-    private fun applyTheme() {
+    /** The palette the dashboard should have now: from the cover when music plays, otherwise the base one. */
+    private fun targetPalette(): Palette {
+        val style = prefs.getInt("schemeStyle", 0)
+        val seed = coverSeed
+        return if (prefs.getString("colorSource", "cover") == "cover" && seed != null) M3.palette("cover", "Copertina", seed, style)
+        else M3.base(this, prefs)
+    }
+
+    /** Re-reads settings and slides smoothly to the new colours. */
+    private fun applyTheme(animate: Boolean = false) {
         glass = prefs.getInt("glass", 1)
-        val base = Themes.byKey(prefs.getString("theme", null))
-        palette = base.tinted(weather?.kind, weather?.day ?: true)
-        val a = Glass.panelAlpha(glass)
-        window.decorView.setBackgroundColor(palette.bg)
-        backdrop.palette = palette
         backdrop.animated = prefs.getBoolean("bgAnim", true)
-        clockCard.background = glassCard(palette.panel, a)
-        clock.palette = palette
-        rev.setTextColor(withAlpha(palette.mute, 170))
-        weatherView.palette = palette
+        val to = targetPalette()
+        themeAnim?.cancel()
+        if (!animate) { palette = to; applyColors(); buildStrip(); return }
+        val from = palette
+        themeAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 900
+            addUpdateListener { palette = M3.mix(from, to, it.animatedValue as Float); applyColors() }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) { palette = to; applyColors(); buildStrip() }
+            })
+            start()
+        }
+    }
+
+    private fun applyColors() {
+        val a = Glass.panelAlpha(glass)
+        val pl = palette
+        window.decorView.setBackgroundColor(pl.bg)
+        backdrop.palette = pl
+        clockCard.background = glassCard(pl.c1, a)
+        clock.palette = pl
+        rev.setTextColor(withAlpha(pl.onC1, 140))
+        gearBtn.background = glassCard(pl.onC1, 36, 21f)
+        gearBtn.setImageDrawable(Glyph(Glyph.SETTINGS, pl.onC1))
+        weatherView.palette = pl
         weatherView.skyAlpha = Glass.skyAlpha(glass)
         roundClip(weatherView, 28f)
-        mediaCard.background = glassCard(palette.panel, a)
-        title.setTextColor(palette.ink)
-        artist.setTextColor(palette.mute)
-        progress.progressTintList = ColorStateList.valueOf(palette.a2)
-        progress.progressBackgroundTintList = ColorStateList.valueOf(withAlpha(palette.ink, 40))
-        prevBtn.background = glassCard(palette.ink, 20, 21f)
-        nextBtn.background = glassCard(palette.ink, 20, 21f)
-        playBtn.background = glassCard(palette.a1, 255, 25f)
-        prevBtn.setImageDrawable(Glyph(Glyph.PREV, palette.ink))
-        nextBtn.setImageDrawable(Glyph(Glyph.NEXT, palette.ink))
+        mediaCard.background = glassCard(pl.c3, a)
+        title.setTextColor(pl.onC3)
+        artist.setTextColor(withAlpha(pl.onC3, 190))
+        progress.active = pl.a2; progress.track = withAlpha(pl.onC3, 60); progress.invalidate()
+        prevBtn.background = glassCard(pl.onC3, 30, 21f)
+        nextBtn.background = glassCard(pl.onC3, 30, 21f)
+        prevBtn.setImageDrawable(Glyph(Glyph.PREV, pl.onC3))
+        nextBtn.setImageDrawable(Glyph(Glyph.NEXT, pl.onC3))
+        for ((i, tv) in tileViews.withIndex()) {
+            val (bg, on) = pl.tile(i)
+            tv.first.background = glassCard(bg, a, 24f)
+            tv.second.setTextColor(on)
+        }
         updateMedia()
-        buildStrip()
     }
 
     // ---------- app strip ----------
 
     private fun buildStrip() {
         strip.removeAllViews()
+        tileViews.clear()
         val style = IconStyle.from(prefs)
-        val iconDp = when (style.size) { 0 -> 34f; 2 -> 50f; else -> 42f }
+        val iconDp = when (style.size) { 0 -> 30f; 2 -> 44f; else -> 37f }
         val px = dp(iconDp)
         val slots = resolveSlots()
         val a = Glass.panelAlpha(glass)
         for ((i, value) in slots.withIndex()) {
+            val (bg, on) = palette.tile(i)
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                background = glassCard(palette.panel, a, 22f)
+                background = glassCard(bg, a, 24f)
             }
             val iv = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
             val tv = TextView(this).apply {
-                textSize = 11f; setTextColor(palette.a2); maxLines = 1; gravity = Gravity.CENTER
+                textSize = 11f; setTextColor(on); maxLines = 1; gravity = Gravity.CENTER
                 ellipsize = TextUtils.TruncateAt.END
             }
+            tileViews.add(tile to tv)
             var showLabel = style.labels
             when {
                 value.startsWith("contact:") || value.startsWith("find:") -> {
                     val person = Contacts.load(this, value)
                     val fallback = value.removePrefix("find:").substringBefore(" ")
-                    val colour = blend(palette.panel, palette.a1, 0.55f)
-                    iv.setImageBitmap(Contacts.avatar(this, person, if (value.startsWith("find:")) fallback else "?", colour, palette.ink, px))
+                    iv.setImageBitmap(Contacts.avatar(this, person, if (value.startsWith("find:")) fallback else "?", on, bg, px))
                     tv.text = person?.firstName ?: fallback
                     showLabel = true
                     tile.setOnClickListener { callPerson(person, value) }
                     tile.setOnLongClickListener { contactMenu(i, person, value); true }
                 }
+                value == GEMINI -> {
+                    val pkg = geminiPackage()
+                    val src = prefs.getString("ov:$pkg", null) ?: style.source
+                    if (pkg != null) iv.setImageDrawable(icons.render(pkg, src, style, withAlpha(on, 40), on, px))
+                    tv.text = "Gemini"
+                    tile.setOnClickListener { openGemini() }
+                    tile.setOnLongClickListener { slotMenu(i, pkg ?: GEMINI); true }
+                }
                 value.isNotEmpty() && packageManager.getLaunchIntentForPackage(value) != null -> {
                     val src = prefs.getString("ov:$value", null) ?: style.source
-                    iv.setImageDrawable(icons.render(value, src, style, palette, px))
+                    iv.setImageDrawable(icons.render(value, src, style, withAlpha(on, 40), on, px))
                     tv.text = icons.label(value)
                     tile.setOnClickListener { launch(value) }
                     tile.setOnLongClickListener { slotMenu(i, value); true }
                 }
                 else -> {
-                    iv.setImageDrawable(Glyph(Glyph.PLUS, palette.a2))
+                    iv.setImageDrawable(Glyph(Glyph.PLUS, on))
                     iv.alpha = 0.8f
                     tv.text = "Aggiungi"
                     showLabel = true
@@ -308,17 +356,21 @@ class MainActivity : Activity() {
             }
             tile.addView(iv, lp(px, px))
             if (showLabel) tile.addView(tv, lp(-1, -2).apply { setMargins(dp(4f), dp(4f), dp(4f), 0) })
-            strip.addView(tile, lp(-1, 0, 1f).apply { bottomMargin = dp(8f) })
+            strip.addView(tile, lp(-1, 0, 1f).apply { if (i < slots.size - 1) bottomMargin = dp(7f) })
         }
-        val gear = ImageButton(this).apply {
-            setImageDrawable(Glyph(Glyph.SETTINGS, palette.ink))
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
-            background = glassCard(palette.panel, a, 22f)
-            contentDescription = "Impostazioni"
-            setOnClickListener { openSettings() }
+    }
+
+    /** Gemini app if installed, otherwise the Google app that hosts it on Samsung. */
+    private fun geminiPackage(): String? = listOf("com.google.android.apps.bard", "com.google.android.googlequicksearchbox")
+        .firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }
+
+    private fun openGemini() {
+        val bard = packageManager.getLaunchIntentForPackage("com.google.android.apps.bard")
+        try {
+            startActivity((bard ?: Intent(Intent.ACTION_ASSIST)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            Toast.makeText(this, "Gemini non è disponibile su questo telefono", Toast.LENGTH_SHORT).show()
         }
-        strip.addView(gear, lp(-1, dp(46f)))
     }
 
     /** Turns "find:Mattia" into the real contact as soon as the address book can be read. */
@@ -489,8 +541,11 @@ class MainActivity : Activity() {
         if (!::playBtn.isInitialized) return
         val c = controller
         val playing = c?.playbackState?.state == PlaybackState.STATE_PLAYING
-        playBtn.setImageDrawable(Glyph(if (playing) Glyph.PAUSE else Glyph.PLAY, palette.bg))
-        val emptyArt = glassCard(blend(palette.panel, palette.a1, 0.35f), 255, 18f)
+        // M3 Expressive: round when paused, rounded square while playing
+        playBtn.background = glassCard(palette.a1, 255, if (playing) 18f else 28f)
+        playBtn.setImageDrawable(Glyph(if (playing) Glyph.PAUSE else Glyph.PLAY, palette.onA1))
+        progress.playing = playing
+        val emptyArt = glassCard(withAlpha(palette.onC3, 40), 255, 18f)
         if (c == null) {
             art.setImageDrawable(null); art.background = emptyArt
             if (!notifAccess()) {
@@ -500,7 +555,8 @@ class MainActivity : Activity() {
                 title.text = "Niente in riproduzione"
                 artist.text = "Tocca per aprire Spotify"
             }
-            progress.progress = 0
+            progress.progress = 0f
+            if (coverSeed != null) { coverSeed = null; coverKey = null; applyTheme(true) }
             return
         }
         val m = c.metadata
@@ -510,6 +566,15 @@ class MainActivity : Activity() {
             ?: m?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: m?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         if (bmp != null) { art.background = null; art.setImageBitmap(bmp) } else { art.setImageDrawable(null); art.background = emptyArt }
+        // new cover → new palette, computed off the main thread
+        val key = (m?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "") + "|" + (m?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "") + "|" + (bmp != null)
+        if (bmp != null && key != coverKey) {
+            coverKey = key
+            Thread {
+                val seed = M3.seedFrom(bmp)
+                handler.post { if (seed != null && seed != coverSeed) { coverSeed = seed; if (prefs.getString("colorSource", "cover") == "cover") applyTheme(true) } }
+            }.start()
+        }
     }
 
     private val progressLoop = object : Runnable {
@@ -522,7 +587,7 @@ class MainActivity : Activity() {
                 if (st.state == PlaybackState.STATE_PLAYING) {
                     pos += ((SystemClock.elapsedRealtime() - st.lastPositionUpdateTime) * st.playbackSpeed).toLong()
                 }
-                progress.progress = (pos.coerceIn(0, dur) * 1000 / dur).toInt()
+                progress.progress = pos.coerceIn(0, dur).toFloat() / dur
             }
             handler.postDelayed(this, 1000)
         }
@@ -576,7 +641,6 @@ class MainActivity : Activity() {
             handler.post {
                 weather = w
                 weatherView.weather = w
-                applyTheme()
             }
         } catch (e: Exception) {
             handler.post {

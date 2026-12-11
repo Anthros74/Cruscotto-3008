@@ -107,7 +107,7 @@ class IconProvider(private val ctx: Context) {
     } catch (e: Exception) { pkg }
 
     /** Renders the finished tile icon (shape + glyph) as a bitmap, so it never gets cropped by the layout. */
-    fun render(pkg: String, source: String, style: IconStyle, pal: Palette, px: Int): Drawable? {
+    fun render(pkg: String, source: String, style: IconStyle, shapeColor: Int, glyphColor: Int, px: Int): Drawable? {
         val original = try { pm.getApplicationIcon(pkg) } catch (e: Exception) { return null }
         val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -118,14 +118,14 @@ class IconProvider(private val ctx: Context) {
         var mono = false
         if (source.startsWith("pack:")) glyph = fromPack(pkg, source.removePrefix("pack:"))
         if (glyph == null && source == "mono" && Build.VERSION.SDK_INT >= 33 && original is AdaptiveIconDrawable) {
-            original.monochrome?.let { glyph = it.mutate().apply { setTint(pal.a2) }; mono = true }
+            original.monochrome?.let { glyph = it.mutate().apply { setTint(glyphColor) }; mono = true }
         }
         val isPack = glyph != null && !mono
         val icon = glyph ?: original
 
         // background shape (packs and full-bleed originals draw their own)
         if (style.shape != "none" && (mono || source == "mono")) {
-            paint.color = blend(pal.panel, pal.a1, 0.32f)
+            paint.color = shapeColor
             drawShape(c, style.shape, RectF(0f, 0f, s, s), paint)
         }
         if (mono) {
