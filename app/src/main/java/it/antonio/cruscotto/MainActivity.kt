@@ -217,15 +217,18 @@ class MainActivity : Activity() {
             val code = try { packageManager.getPackageInfo(packageName, 0).longVersionCode } catch (e: Exception) { 0L }
             text = "rev $code"
         }
-        clockCard.addView(rev, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(12f) })
+        clockCard.addView(rev, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(16f), dp(14f), 0, 0) })
         gearBtn = ImageButton(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
             contentDescription = "Impostazioni"
             setOnClickListener { openSettings() }
         }
-        clockCard.addView(gearBtn, FrameLayout.LayoutParams(dp(42f), dp(42f), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(10f), dp(10f), 0) })
-        content.addView(clockCard, lp(0, -1, 1f))
+        clockCard.addView(gearBtn, FrameLayout.LayoutParams(dp(36f), dp(36f), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(8f), dp(8f), 0) })
+        // left column: clock above, music below, both square
+        val leftCol = TileGrid(this, 1, 2, gap)
+        leftCol.addView(clockCard)
+        content.addView(leftCol, lp(-2, -1))
 
         // 2. weather
         weatherView = WeatherView(this, font)
@@ -234,7 +237,7 @@ class MainActivity : Activity() {
             handler.removeCallbacks(weatherLoop); handler.post(weatherLoop)
             Toast.makeText(this, "Aggiorno il meteo…", Toast.LENGTH_SHORT).show(); true
         }
-        content.addView(weatherView, lp(0, -1, 2f).apply { leftMargin = gap })
+        content.addView(weatherView, lp(0, -1, 1f).apply { leftMargin = gap })
 
         // 3. player: whole square cover, then title, progress, controls
         mediaCard = LinearLayout(this).apply {
@@ -242,36 +245,36 @@ class MainActivity : Activity() {
             setPadding(dp(12f), dp(12f), dp(12f), dp(10f))
             setOnClickListener { openPlayerApp() }
         }
-        val artBox = FrameLayout(this)
+        // square card: cover on the left (whole, never cropped), title and artist beside it
+        val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         art = SquareImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        roundClip(art, 18f)
+        roundClip(art, 16f)
         art.setOnClickListener { openPlayerApp() }
-        artBox.addView(art, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-        mediaCard.addView(artBox, lp(-1, 0, 1f))
-        title = TextView(this).apply {
-            textSize = 16f; typeface = font; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(8f), 0, 0)
-        }
-        artist = TextView(this).apply { textSize = 13f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-        mediaCard.addView(title); mediaCard.addView(artist)
+        topRow.addView(art, lp(-2, -1))
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM }
+        title = TextView(this).apply { textSize = 15f; typeface = font; maxLines = 3; ellipsize = TextUtils.TruncateAt.END }
+        artist = TextView(this).apply { textSize = 12f; maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(2f), 0, 0) }
+        texts.addView(title); texts.addView(artist)
+        topRow.addView(texts, lp(0, -1, 1f).apply { leftMargin = dp(10f) })
+        mediaCard.addView(topRow, lp(-1, 0, 1f))
         progress = WavyProgress(this)
-        mediaCard.addView(progress, lp(-1, dp(14f)).apply { topMargin = dp(4f) })
+        mediaCard.addView(progress, lp(-1, dp(14f)).apply { topMargin = dp(6f) })
         val ctl = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         prevBtn = ImageButton(this); playBtn = ImageButton(this); nextBtn = ImageButton(this)
         for (b in listOf(prevBtn, playBtn, nextBtn)) { b.scaleType = ImageView.ScaleType.FIT_CENTER; b.setPadding(dp(10f), dp(10f), dp(10f), dp(10f)) }
         prevBtn.setOnClickListener { controller?.transportControls?.skipToPrevious() }
         nextBtn.setOnClickListener { controller?.transportControls?.skipToNext() }
         playBtn.setOnClickListener { togglePlay() }
-        ctl.addView(prevBtn, lp(dp(42f), dp(42f)))
+        ctl.addView(prevBtn, lp(dp(40f), dp(40f)))
         ctl.addView(View(this), lp(0, 1, 1f))
-        ctl.addView(playBtn, lp(dp(56f), dp(56f)))
+        ctl.addView(playBtn, lp(dp(50f), dp(50f)))
         ctl.addView(View(this), lp(0, 1, 1f))
-        ctl.addView(nextBtn, lp(dp(42f), dp(42f)))
-        mediaCard.addView(ctl, lp(-1, -2).apply { topMargin = dp(6f) })
-        content.addView(mediaCard, lp(0, -1, 1f).apply { leftMargin = gap })
+        ctl.addView(nextBtn, lp(dp(40f), dp(40f)))
+        mediaCard.addView(ctl, lp(-1, -2).apply { topMargin = dp(4f) })
+        leftCol.addView(mediaCard)
 
         // 4. app strip: YouTube, Gemini and the family, each tile in its own colour
-        strip = TileGrid(this, SLOT_COUNT / 2, dp(7f))
+        strip = TileGrid(this, 2, SLOT_COUNT / 2, dp(7f))
         content.addView(strip, lp(-2, -1).apply { leftMargin = gap })
 
         setContentView(root)
@@ -287,7 +290,7 @@ class MainActivity : Activity() {
 
     /** Re-reads settings and slides smoothly to the new colours. */
     private fun applyTheme(animate: Boolean = false) {
-        glass = prefs.getInt("glass", 1)
+        glass = Glass.percent(prefs)
         backdrop.animated = prefs.getBoolean("bgAnim", true)
         val to = targetPalette()
         themeAnim?.cancel()

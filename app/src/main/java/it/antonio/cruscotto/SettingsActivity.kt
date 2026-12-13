@@ -81,9 +81,7 @@ class SettingsActivity : Activity() {
             choose("Stile dei colori", M3.STYLES, schemeStyle) { sp.edit().putInt("schemeStyle", it).apply() }
         }
         note("Con \"Copertina della musica\" tutta la plancia cambia colore a ogni brano, come fa Android con lo sfondo.")
-        row("Trasparenza dei moduli", Glass.LEVELS[sp.getInt("glass", 1).coerceIn(0, 3)]) {
-            choose("Trasparenza dei moduli", Glass.LEVELS, sp.getInt("glass", 1)) { sp.edit().putInt("glass", it).apply() }
-        }
+        row("Livello di trasparenza", "${Glass.percent(sp)}%") { pickTransparency() }
         row("Sfondo", if (sp.getBoolean("bgAnim", true)) "Animato" else "Fermo") {
             choose("Sfondo", listOf("Animato", "Fermo"), if (sp.getBoolean("bgAnim", true)) 0 else 1) { sp.edit().putBoolean("bgAnim", it == 0).apply() }
         }
@@ -167,6 +165,24 @@ class SettingsActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         render()
+    }
+
+    /** Slider 0–70 %: 0 is solid Material 3, higher lets the moving background show through the cards. */
+    private fun pickTransparency() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24f), dp(12f), dp(24f), 0) }
+        val label = TextView(this).apply { textSize = 18f; gravity = Gravity.CENTER }
+        val bar = android.widget.SeekBar(this).apply { max = 70; progress = Glass.percent(sp) }
+        fun show(v: Int) { label.text = if (v == 0) "0% · Material pieno" else "$v%" }
+        show(bar.progress)
+        bar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: android.widget.SeekBar?, v: Int, fromUser: Boolean) { show(v) }
+            override fun onStartTrackingTouch(s: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(s: android.widget.SeekBar?) {}
+        })
+        box.addView(label); box.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12f) })
+        dialog().setTitle("Livello di trasparenza").setView(box)
+            .setPositiveButton("Salva") { _, _ -> sp.edit().putInt("glassPct", bar.progress).apply(); render() }
+            .setNegativeButton("Annulla", null).show()
     }
 
     private fun ok(b: Boolean) = if (b) "Attivo" else "Da attivare"

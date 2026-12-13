@@ -13,10 +13,11 @@ fun Context.prefs(): SharedPreferences = getSharedPreferences("cruscotto", Conte
 fun Context.dialog(): AlertDialog.Builder = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
 
 object Glass {
-    val LEVELS = listOf("Nessuna (Material pieno)", "Leggera", "Media", "Forte")
-    /** Panel opacity for each transparency level. */
-    fun panelAlpha(level: Int) = when (level) { 0 -> 255; 1 -> 225; 3 -> 110; else -> 165 }
-    fun skyAlpha(level: Int) = when (level) { 0, 1 -> 255; 3 -> 185; else -> 225 }
+    /** Transparency in percent, 0 = solid Material, 70 = very see-through. Old 4-step setting is carried over. */
+    fun percent(p: SharedPreferences): Int =
+        p.getInt("glassPct", when (p.getInt("glass", 1)) { 0 -> 0; 1 -> 12; 2 -> 35; else -> 57 }).coerceIn(0, 70)
+    fun panelAlpha(pct: Int) = (255 * (1 - pct / 100f)).toInt().coerceIn(70, 255)
+    fun skyAlpha(pct: Int) = (255 * (1 - pct / 160f)).toInt().coerceIn(140, 255)
 }
 
 fun Context.glassCard(color: Int, alpha: Int, radius: Float = 28f): GradientDrawable = GradientDrawable().apply {

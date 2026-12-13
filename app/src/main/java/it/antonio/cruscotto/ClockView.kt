@@ -104,15 +104,23 @@ class ClockView(ctx: Context, private val font: Typeface) : View(ctx) {
         canvas.drawText(s, x, y, p)
     }
 
-    private fun dateLine(canvas: Canvas, date: String, y: Float) =
-        text(canvas, date, width / 2f, y, 15 * d, withAlpha(palette.onC1, 190), Typeface.DEFAULT)
+    /** Date always on the bottom line; faces draw in the space above it. */
+    @Suppress("UNUSED_PARAMETER")
+    private fun dateLine(canvas: Canvas, date: String, y: Float) {
+        p.reset(); p.textSize = 100f
+        val size = min(14 * d, width * 0.86f / p.measureText(date) * 100f)
+        text(canvas, date, width / 2f, height - 14 * d, size, withAlpha(palette.onC1, 190), Typeface.DEFAULT)
+    }
+
+    /** Height available above the date line (the card is square now). */
+    private val uh get() = height - 34 * d
 
     // 0 — stacked digits, Pixel style
     private fun drawDigits(canvas: Canvas, cal: Calendar, date: String) {
         val w = width.toFloat(); val h = height.toFloat()
-        val size = min(w * 0.52f, h * 0.34f)
+        val size = min(w * 0.5f, uh * 0.47f)
         val cx = w / 2
-        val top = (h - size * 1.7f - 40 * d) / 2
+        val top = (uh - size * 1.62f) / 2 + 6 * d
         text(canvas, two(cal.get(Calendar.HOUR_OF_DAY)), cx, top + size * 0.78f, size, palette.a1)
         val since = System.currentTimeMillis() - minuteChangedAt
         val k = if (since < 500) 0.8f + 0.2f * overshoot.getInterpolation(since / 500f) else 1f
@@ -126,8 +134,8 @@ class ClockView(ctx: Context, private val font: Typeface) : View(ctx) {
     // 1 — seconds ring
     private fun drawRing(canvas: Canvas, cal: Calendar, date: String) {
         val w = width.toFloat(); val h = height.toFloat()
-        val r = min(w, h) * 0.36f
-        val cx = w / 2; val cy = h / 2 - 14 * d
+        val r = min(w, uh) * 0.38f
+        val cx = w / 2; val cy = uh / 2 + 6 * d
         val sec = cal.get(Calendar.SECOND) + cal.get(Calendar.MILLISECOND) / 1000f
         p.reset(); p.isAntiAlias = true; p.style = Paint.Style.STROKE; p.strokeWidth = r * 0.12f; p.strokeCap = Paint.Cap.ROUND
         p.color = withAlpha(palette.onC1, 30); canvas.drawCircle(cx, cy, r, p)
@@ -140,8 +148,8 @@ class ClockView(ctx: Context, private val font: Typeface) : View(ctx) {
     // 2 — soft analog
     private fun drawAnalog(canvas: Canvas, cal: Calendar, date: String) {
         val w = width.toFloat(); val h = height.toFloat()
-        val r = min(w, h) * 0.38f
-        val cx = w / 2; val cy = h / 2 - 14 * d
+        val r = min(w, uh) * 0.42f
+        val cx = w / 2; val cy = uh / 2 + 6 * d
         p.reset(); p.isAntiAlias = true
         p.color = withAlpha(palette.a1, 40); canvas.drawCircle(cx, cy, r, p)
         for (i in 0 until 12) {
@@ -170,8 +178,8 @@ class ClockView(ctx: Context, private val font: Typeface) : View(ctx) {
     // 3 — Material 3 Expressive "cookie" shape, slowly turning, time inside
     private fun drawShape(canvas: Canvas, cal: Calendar, date: String) {
         val w = width.toFloat(); val h = height.toFloat()
-        val r = min(w * 0.44f, h * 0.36f)
-        val cx = w / 2; val cy = h / 2 - 16 * d
+        val r = min(w, uh) * 0.4f
+        val cx = w / 2; val cy = uh / 2 + 6 * d
         val sec = cal.get(Calendar.SECOND) + cal.get(Calendar.MILLISECOND) / 1000f
         val rot = sec / 60f * 2 * PI / 12
         val path = Path()
@@ -195,7 +203,7 @@ class ClockView(ctx: Context, private val font: Typeface) : View(ctx) {
         val w = width.toFloat(); val h = height.toFloat()
         val hr = cal.get(Calendar.HOUR_OF_DAY); val m = cal.get(Calendar.MINUTE)
         val h12 = hr % 12
-        val (lead, hourWord) = when {
+        val (leadWord, hourWord) = when {
             hr == 0 -> "è" to "mezzanotte"
             hr == 12 -> "è" to "mezzogiorno"
             h12 == 1 -> "è" to "l'una"
@@ -204,11 +212,12 @@ class ClockView(ctx: Context, private val font: Typeface) : View(ctx) {
         val mins = when (m) { 0 -> "in punto"; 15 -> "e un quarto"; 30 -> "e mezza"; 45 -> "e tre quarti"; else -> "e " + words(m) }
         p.reset(); p.typeface = font
         fun fit(s: String, max: Float): Float { p.textSize = 100f; return min(max, (w * 0.86f) / p.measureText(s) * 100f) }
-        val big = fit(hourWord, h * 0.2f)
-        val mid = fit(mins, h * 0.11f)
-        val total = 22 * d + big + mid + 40 * d
-        var y = (h - total) / 2 + 18 * d
-        text(canvas, lead, w / 2, y, 18 * d, withAlpha(palette.onC1, 200), Typeface.DEFAULT)
+        val big = fit(hourWord, uh * 0.32f)
+        val mid = fit(mins, uh * 0.17f)
+        val lead = min(16 * d, uh * 0.1f)
+        val total = lead + big * 0.95f + mid * 1.15f
+        var y = (uh - total) / 2 + lead + 4 * d
+        text(canvas, leadWord, w / 2, y, lead, withAlpha(palette.onC1, 200), Typeface.DEFAULT)
         y += big * 0.95f
         text(canvas, hourWord, w / 2, y, big, palette.a1)
         y += mid * 1.15f
@@ -219,10 +228,10 @@ class ClockView(ctx: Context, private val font: Typeface) : View(ctx) {
     // 5 — split-flap cards that flip when the minute changes
     private fun drawFlip(canvas: Canvas, now: String, date: String) {
         val w = width.toFloat(); val h = height.toFloat()
-        val cw = w * 0.78f; val ch = min(h * 0.3f, cw * 0.62f)
+        val ch = min(uh * 0.42f, w * 0.5f); val cw = min(w * 0.8f, ch * 1.45f)
         val left = (w - cw) / 2
-        val top1 = h / 2 - ch - 10 * d - 14 * d
-        val top2 = h / 2 + 10 * d - 14 * d
+        val top1 = (uh - ch * 2 - 8 * d) / 2 + 4 * d
+        val top2 = top1 + ch + 8 * d
         val f = ((System.currentTimeMillis() - minuteChangedAt) / 600f).coerceIn(0f, 1f)
         flipCard(canvas, RectF(left, top1, left + cw, top1 + ch), prevTime.substring(0, 2), now.substring(0, 2), f, palette.a1)
         flipCard(canvas, RectF(left, top2, left + cw, top2 + ch), prevTime.substring(2), now.substring(2), f, palette.a2)
@@ -257,10 +266,10 @@ class ClockView(ctx: Context, private val font: Typeface) : View(ctx) {
     // 6 — dot-matrix LED digits, seconds as a running dot
     private fun drawLed(canvas: Canvas, cal: Calendar, now: String, date: String) {
         val w = width.toFloat(); val h = height.toFloat()
-        val pitch = min(w * 0.86f / 11f, h * 0.36f / 15f)
+        val pitch = min(w * 0.8f / 11f, uh * 0.88f / 15f)
         val gw = pitch * 11; val gh = pitch * 15
         val left = (w - gw) / 2 + pitch / 2
-        val top = (h - gh - 40 * d) / 2 + pitch / 2
+        val top = (uh - gh) / 2 + pitch / 2 + 4 * d
         p.reset(); p.isAntiAlias = true
         for (row in 0 until 2) for (di in 0 until 2) {
             val pattern = LED[now[row * 2 + di]] ?: continue
@@ -280,8 +289,8 @@ class ClockView(ctx: Context, private val font: Typeface) : View(ctx) {
     // 7 — hours and minutes as planets on two orbits, seconds as a moon
     private fun drawOrbits(canvas: Canvas, cal: Calendar, date: String) {
         val w = width.toFloat(); val h = height.toFloat()
-        val r = min(w, h) * 0.4f
-        val cx = w / 2; val cy = h / 2 - 22 * d
+        val r = min(w, uh) * 0.5f
+        val cx = w / 2; val cy = uh / 2 + 6 * d
         val hh = cal.get(Calendar.HOUR) + cal.get(Calendar.MINUTE) / 60f
         val mm = cal.get(Calendar.MINUTE) + cal.get(Calendar.SECOND) / 60f
         val ss = cal.get(Calendar.SECOND) + cal.get(Calendar.MILLISECOND) / 1000f
@@ -298,7 +307,6 @@ class ClockView(ctx: Context, private val font: Typeface) : View(ctx) {
         val sa = ss / 60f * 2 * PI * 4
         p.color = palette.onC1
         canvas.drawCircle((mx + r * 0.17f * cos(sa)).toFloat(), (my + r * 0.17f * sin(sa)).toFloat(), r * 0.025f, p)
-        text(canvas, two(cal.get(Calendar.HOUR_OF_DAY)) + ":" + two(cal.get(Calendar.MINUTE)), cx, cy + r + 30 * d, 30 * d, palette.onC1)
-        dateLine(canvas, date, cy + r + 56 * d)
+        dateLine(canvas, two(cal.get(Calendar.HOUR_OF_DAY)) + ":" + two(cal.get(Calendar.MINUTE)) + " · " + date, 0f)
     }
 }
