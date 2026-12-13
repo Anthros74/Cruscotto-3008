@@ -27,7 +27,20 @@ data class Person(val id: Long, val lookupKey: String, val name: String, val num
 
 object Contacts {
 
-    val FAMILY = listOf("Rosalia", "Mattia", "Jacopo", "Papuzzo", "Annalonza")
+    val FAMILY = listOf("Rosalia", "Mattia", "Jacopo", "Papuzzo", "Anna Laura")
+
+    /** Family colours chosen by Antonio: they stay fixed whatever the cover. Pair = tile background, avatar/text. */
+    fun fixedColors(name: String): Pair<Int, Int>? {
+        val n = name.lowercase()
+        return when {
+            "rosalia" in n -> 0xFF8E3563.toInt() to 0xFFFFD9EB.toInt()     // rosa
+            "mattia" in n -> 0xFF2F6B39.toInt() to 0xFFC9F2CF.toInt()      // verde
+            "jacopo" in n -> 0xFF1C6F8F.toInt() to 0xFFCDEFFF.toInt()      // azzurro
+            "papuzzo" in n -> 0xFF1E2C66.toInt() to 0xFFD7DEFF.toInt()     // blu scuro
+            "anna laura" in n || "annalaura" in n || "laura" in n -> 0xFFA2531B.toInt() to 0xFFFFDCC4.toInt() // arancione
+            else -> null
+        }
+    }
 
     fun canRead(ctx: Context) = ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
     fun canCall(ctx: Context) = ctx.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED

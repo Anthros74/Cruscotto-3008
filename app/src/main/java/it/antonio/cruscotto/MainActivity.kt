@@ -52,6 +52,9 @@ class MainActivity : Activity() {
     private var coverSeed: Int? = null
     private var coverKey: String? = null
     private val tileViews = ArrayList<Pair<View, TextView>>()
+    /** For each tile: fixed family colours, or null = follows the cover palette (index in tileDyn). */
+    private val tileFixed = ArrayList<Pair<Int, Int>?>()
+    private val tileDyn = ArrayList<Int>()
     private lateinit var gearBtn: ImageButton
     private var glass = 1
     private val handler = Handler(Looper.getMainLooper())
@@ -71,9 +74,38 @@ class MainActivity : Activity() {
     private lateinit var prevBtn: ImageButton
     private lateinit var playBtn: ImageButton
     private lateinit var nextBtn: ImageButton
-    private lateinit var strip: LinearLayout
+    private lateinit var strip: TileGrid
 
     private var weather: Weather? = null
+    private var lastLoc: Location? = null
+    private var weatherLoc: Location? = null
+    private var weatherAt = 0L
+    private var locListening = false
+
+    /** While driving: new position every ~2 min, weather refreshed every 4 km or 10 minutes. */
+    private val locListener = android.location.LocationListener { loc ->
+        lastLoc = loc
+        val far = weatherLoc?.let { loc.distanceTo(it) > 4000f } ?: true
+        if (far || System.currentTimeMillis() - weatherAt > 10 * 60_000L) Thread { loadWeather() }.start()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startLocation() {
+        if (locListening || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+        val lm = getSystemService(LocationManager::class.java) ?: return
+        val provider = when {
+            android.os.Build.VERSION.SDK_INT >= 31 && lm.hasProvider(LocationManager.FUSED_PROVIDER) -> LocationManager.FUSED_PROVIDER
+            lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+            else -> LocationManager.GPS_PROVIDER
+        }
+        try { lm.requestLocationUpdates(provider, 120_000L, 1000f, locListener, Looper.getMainLooper()); locListening = true } catch (e: Exception) { }
+    }
+
+    private fun stopLocation() {
+        if (!locListening) return
+        try { getSystemService(LocationManager::class.java)?.removeUpdates(locListener) } catch (e: Exception) { }
+        locListening = false
+    }
     private var controller: MediaController? = null
     private var sessionsListening = false
 
@@ -109,9 +141,11 @@ class MainActivity : Activity() {
         connectMedia()
         handler.removeCallbacks(weatherLoop); handler.post(weatherLoop)
         handler.removeCallbacks(progressLoop); handler.post(progressLoop)
+        startLocation()
     }
 
     override fun onPause() {
+        stopLocation()
         handler.removeCallbacks(weatherLoop)
         handler.removeCallbacks(progressLoop)
         super.onPause()
@@ -134,6 +168,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         handler.removeCallbacks(weatherLoop); handler.post(weatherLoop)
+        startLocation()
         buildStrip()
     }
 
@@ -236,8 +271,8 @@ class MainActivity : Activity() {
         content.addView(mediaCard, lp(0, -1, 1f).apply { leftMargin = gap })
 
         // 4. app strip: YouTube, Gemini and the family, each tile in its own colour
-        strip = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(strip, lp(dp(148f), -1).apply { leftMargin = gap })
+        strip = TileGrid(this, SLOT_COUNT / 2, dp(7f))
+        content.addView(strip, lp(-2, -1).apply { leftMargin = gap })
 
         setContentView(root)
     }
@@ -290,7 +325,7 @@ class MainActivity : Activity() {
         prevBtn.setImageDrawable(Glyph(Glyph.PREV, pl.onC3))
         nextBtn.setImageDrawable(Glyph(Glyph.NEXT, pl.onC3))
         for ((i, tv) in tileViews.withIndex()) {
-            val (bg, on) = pl.tile(i)
+            val (bg, on) = tileFixed.getOrNull(i) ?: pl.tile(tileDyn.getOrElse(i) { i })
             tv.first.background = glassCard(bg, a, 24f)
             tv.second.setTextColor(on)
         }
@@ -301,14 +336,20 @@ class MainActivity : Activity() {
 
     private fun buildStrip() {
         strip.removeAllViews()
-        tileViews.clear()
+        tileViews.clear(); tileFixed.clear(); tileDyn.clear()
+        var dyn = 0
         val style = IconStyle.from(prefs)
         val iconDp = when (style.size) { 0 -> 30f; 2 -> 44f; else -> 37f }
         val px = dp(iconDp)
         val slots = resolveSlots()
         val a = Glass.panelAlpha(glass)
         for ((i, value) in slots.withIndex()) {
-            val (bg, on) = palette.tile(i)
+            val isContact = value.startsWith("contact:") || value.startsWith("find:")
+            val person = if (isContact) Contacts.load(this, value) else null
+            val fixed = if (isContact) Contacts.fixedColors(person?.name ?: value.removePrefix("find:")) else null
+            val dynIndex = if (fixed == null) dyn++ else -1
+            tileFixed.add(fixed); tileDyn.add(dynIndex)
+            val (bg, on) = fixed ?: palette.tile(dynIndex)
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
@@ -322,8 +363,7 @@ class MainActivity : Activity() {
             tileViews.add(tile to tv)
             var showLabel = style.labels
             when {
-                value.startsWith("contact:") || value.startsWith("find:") -> {
-                    val person = Contacts.load(this, value)
+                isContact -> {
                     val fallback = value.removePrefix("find:").substringBefore(" ")
                     iv.setImageBitmap(Contacts.avatar(this, person, if (value.startsWith("find:")) fallback else "?", on, bg, px))
                     tv.text = person?.firstName ?: fallback
@@ -356,10 +396,7 @@ class MainActivity : Activity() {
             }
             tile.addView(iv, lp(px, px))
             if (showLabel) tile.addView(tv, lp(-1, -2).apply { setMargins(dp(4f), dp(4f), dp(4f), 0) })
-            // two tiles per row
-            if (i % 2 == 0) strip.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL },
-                lp(-1, 0, 1f).apply { if (i < slots.size - 2) bottomMargin = dp(7f) })
-            (strip.getChildAt(strip.childCount - 1) as LinearLayout).addView(tile, lp(0, -1, 1f).apply { if (i % 2 == 0) rightMargin = dp(7f) })
+            strip.addView(tile)
         }
     }
 
@@ -622,6 +659,7 @@ class MainActivity : Activity() {
     @SuppressLint("MissingPermission")
     private fun lastLocation(): Location? {
         if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return null
+        lastLoc?.let { if (System.currentTimeMillis() - it.time < 10 * 60_000L) return it }
         val lm = getSystemService(LocationManager::class.java) ?: return null
         return lm.getProviders(true).mapNotNull {
             try { lm.getLastKnownLocation(it) } catch (e: Exception) { null }
@@ -645,6 +683,8 @@ class MainActivity : Activity() {
             handler.post {
                 weather = w
                 weatherView.weather = w
+                weatherAt = System.currentTimeMillis()
+                weatherLoc = loc
             }
         } catch (e: Exception) {
             handler.post {

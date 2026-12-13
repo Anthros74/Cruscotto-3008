@@ -96,3 +96,24 @@ class WavyProgress(ctx: Context) : View(ctx) {
         if (playing) postInvalidateDelayed(33)
     }
 }
+
+/** Two columns of square tiles: the side comes from the available height, the width follows. */
+class TileGrid(ctx: Context, private val rows: Int, private val gap: Int) : android.view.ViewGroup(ctx) {
+    private fun side(h: Int) = ((h - gap * (rows - 1)) / rows).coerceAtLeast(1)
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        val s = side(h)
+        val spec = MeasureSpec.makeMeasureSpec(s, MeasureSpec.EXACTLY)
+        for (i in 0 until childCount) getChildAt(i).measure(spec, spec)
+        setMeasuredDimension(s * 2 + gap, h)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val s = side(b - t)
+        for (i in 0 until childCount) {
+            val x = (i % 2) * (s + gap); val y = (i / 2) * (s + gap)
+            getChildAt(i).layout(x, y, x + s, y + s)
+        }
+    }
+}

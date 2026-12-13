@@ -45,8 +45,8 @@ fun SharedPreferences.slots(): MutableList<String> {
     while (list.size < SLOT_COUNT) list.add("")
     val out = list.take(SLOT_COUNT).toMutableList()
     if (!getBoolean("family2Added", false)) {
-        // one-time: add Papuzzo and Annalonza in the new free places
-        for (name in listOf("Papuzzo", "Annalonza")) {
+        // one-time: add Papuzzo and Anna Laura in the new free places
+        for (name in listOf("Papuzzo", "Anna Laura")) {
             if (out.none { it.startsWith("find:") && it.removePrefix("find:").equals(name, true) }) {
                 val free = out.indexOfFirst { it.isEmpty() }
                 if (free >= 0) out[free] = "find:$name"
@@ -59,6 +59,11 @@ fun SharedPreferences.slots(): MutableList<String> {
         val todo = family.filter { f -> out.none { it == f } }.toMutableList()
         for (i in out.indices) if (out[i].isEmpty() && todo.isNotEmpty()) out[i] = todo.removeAt(0)
         edit().putBoolean("familyAdded", true).putString("slots", out.joinToString(",")).apply()
+    }
+    if (!getBoolean("annaLauraFix", false)) {
+        // "Annalonza" was a dictation slip for Anna Laura
+        for (i in out.indices) if (out[i].equals("find:Annalonza", true)) out[i] = "find:Anna Laura"
+        edit().putBoolean("annaLauraFix", true).putString("slots", out.joinToString(",")).apply()
     }
     return out
 }
