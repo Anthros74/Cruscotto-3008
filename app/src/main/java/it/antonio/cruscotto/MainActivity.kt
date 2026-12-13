@@ -213,7 +213,7 @@ class MainActivity : Activity() {
         clock.setOnLongClickListener { openSettings(); true }
         clockCard.addView(clock, FrameLayout.LayoutParams(-1, -1))
         rev = TextView(this).apply {
-            textSize = 11f
+            textSize = 12f; typeface = Typeface.DEFAULT_BOLD
             val code = try { packageManager.getPackageInfo(packageName, 0).longVersionCode } catch (e: Exception) { 0L }
             text = "rev $code"
         }
@@ -313,7 +313,7 @@ class MainActivity : Activity() {
         backdrop.palette = pl
         clockCard.background = glassCard(pl.c1, a)
         clock.palette = pl
-        rev.setTextColor(withAlpha(pl.onC1, 140))
+        rev.setTextColor(withAlpha(pl.onC1, 200))
         gearBtn.background = glassCard(pl.onC1, 36, 21f)
         gearBtn.setImageDrawable(Glyph(Glyph.SETTINGS, pl.onC1))
         weatherView.palette = pl

@@ -149,7 +149,7 @@ class SettingsActivity : Activity() {
         }
 
         section("Versione")
-        note("Cruscotto 3008 · " + try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" })
+        note("Cruscotto 3008 · rev " + try { packageManager.getPackageInfo(packageName, 0).longVersionCode } catch (e: Exception) { 0L })
     }
 
     @Deprecated("Deprecated in Java")

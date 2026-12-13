@@ -31,8 +31,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk Cruscotto3008.apk
+          cp Cruscotto3008.apk Cruscotto3008-rev${{ github.run_number }}.apk
           gh release delete ultima --yes --cleanup-tag || true
-          gh release create ultima Cruscotto3008.apk --title "Cruscotto 3008 - build ${{ github.run_number }}" --notes "Scarica Cruscotto3008.apk dal telefono e installalo." --latest
+          gh release create ultima Cruscotto3008.apk Cruscotto3008-rev${{ github.run_number }}.apk --title "Cruscotto 3008 - rev ${{ github.run_number }}" --notes "Revisione ${{ github.run_number }}. Scarica Cruscotto3008.apk dal telefono e installalo." --latest
       - name: Save build log
         if: always()
         shell: bash
