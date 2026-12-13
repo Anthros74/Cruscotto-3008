@@ -71,14 +71,14 @@ class SettingsActivity : Activity() {
                 sp.edit().putString("colorSource", M3.SOURCES[it].first).apply()
             }
         }
-        val style = sp.getInt("schemeStyle", 0)
+        val schemeStyle = sp.getInt("schemeStyle", 0)
         val presetKey = sp.getString("theme", null)
         row(if (src == "preset") "Tema" else "Tema quando non c'è musica", M3.preset(presetKey).label) {
-            val all = M3.PRESETS.map { M3.palette(it.key, it.label, it.seed, style) }
+            val all = M3.PRESETS.map { M3.palette(it.key, it.label, it.seed, schemeStyle) }
             chooseRich("Tema", all.map { swatch(it) }, M3.PRESETS.indexOf(M3.preset(presetKey))) { sp.edit().putString("theme", M3.PRESETS[it].key).apply() }
         }
-        row("Stile dei colori", M3.STYLES[style.coerceIn(0, 3)]) {
-            choose("Stile dei colori", M3.STYLES, style) { sp.edit().putInt("schemeStyle", it).apply() }
+        row("Stile dei colori", M3.STYLES[schemeStyle.coerceIn(0, 3)]) {
+            choose("Stile dei colori", M3.STYLES, schemeStyle) { sp.edit().putInt("schemeStyle", it).apply() }
         }
         note("Con \"Copertina della musica\" tutta la plancia cambia colore a ogni brano, come fa Android con lo sfondo.")
         row("Trasparenza dei moduli", Glass.LEVELS[sp.getInt("glass", 1).coerceIn(0, 3)]) {

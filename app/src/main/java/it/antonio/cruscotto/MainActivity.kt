@@ -237,7 +237,7 @@ class MainActivity : Activity() {
 
         // 4. app strip: YouTube, Gemini and the family, each tile in its own colour
         strip = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(strip, lp(dp(84f), -1).apply { leftMargin = gap })
+        content.addView(strip, lp(dp(148f), -1).apply { leftMargin = gap })
 
         setContentView(root)
     }
@@ -356,7 +356,10 @@ class MainActivity : Activity() {
             }
             tile.addView(iv, lp(px, px))
             if (showLabel) tile.addView(tv, lp(-1, -2).apply { setMargins(dp(4f), dp(4f), dp(4f), 0) })
-            strip.addView(tile, lp(-1, 0, 1f).apply { if (i < slots.size - 1) bottomMargin = dp(7f) })
+            // two tiles per row
+            if (i % 2 == 0) strip.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL },
+                lp(-1, 0, 1f).apply { if (i < slots.size - 2) bottomMargin = dp(7f) })
+            (strip.getChildAt(strip.childCount - 1) as LinearLayout).addView(tile, lp(0, -1, 1f).apply { if (i % 2 == 0) rightMargin = dp(7f) })
         }
     }
 
@@ -378,8 +381,9 @@ class MainActivity : Activity() {
         val s = prefs.slots()
         if (!Contacts.canRead(this)) return s
         var changed = false
+        val used = s.mapNotNull { Contacts.idOf(it) }.toMutableSet()
         for (i in s.indices) if (s[i].startsWith("find:")) {
-            Contacts.find(this, s[i].removePrefix("find:"))?.let { s[i] = it.slotValue(); changed = true }
+            Contacts.find(this, s[i].removePrefix("find:"), used)?.let { s[i] = it.slotValue(); used.add(it.id); changed = true }
         }
         if (changed) prefs.saveSlots(s)
         return s

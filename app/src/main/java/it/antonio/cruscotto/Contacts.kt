@@ -27,23 +27,30 @@ data class Person(val id: Long, val lookupKey: String, val name: String, val num
 
 object Contacts {
 
-    val FAMILY = listOf("Rosalia Papuzzo", "Mattia", "Jacopo")
+    val FAMILY = listOf("Rosalia", "Mattia", "Jacopo", "Papuzzo", "Annalonza")
 
     fun canRead(ctx: Context) = ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
     fun canCall(ctx: Context) = ctx.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
 
     /** Best match for a name: full name first, then the first word only. */
-    fun find(ctx: Context, name: String): Person? {
+    fun find(ctx: Context, name: String, exclude: Set<Long> = emptySet()): Person? {
         if (!canRead(ctx)) return null
-        return search(ctx, name) ?: name.split(" ").firstOrNull()?.let { if (it != name) search(ctx, it) else null }
+        return search(ctx, name, exclude) ?: name.split(" ").firstOrNull()?.let { if (it != name) search(ctx, it, exclude) else null }
     }
 
-    private fun search(ctx: Context, q: String): Person? {
+    fun idOf(slot: String): Long? = if (slot.startsWith("contact:")) slot.substringAfterLast("/").toLongOrNull() else null
+
+    /** First contact matching the name that is not already on the dashboard. */
+    private fun search(ctx: Context, q: String, exclude: Set<Long>): Person? {
         val uri = Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(q))
         val cols = arrayOf(Phone.CONTACT_ID, Phone.LOOKUP_KEY, Phone.DISPLAY_NAME, Phone.NUMBER, Phone.IS_SUPER_PRIMARY)
         return try {
             ctx.contentResolver.query(uri, cols, null, null, "${Phone.IS_SUPER_PRIMARY} DESC")?.use { c ->
-                if (c.moveToFirst()) Person(c.getLong(0), c.getString(1) ?: "", c.getString(2) ?: q, c.getString(3)) else null
+                var found: Person? = null
+                while (found == null && c.moveToNext()) {
+                    if (c.getLong(0) !in exclude) found = Person(c.getLong(0), c.getString(1) ?: "", c.getString(2) ?: q, c.getString(3))
+                }
+                found
             }
         } catch (e: Exception) { null }
     }

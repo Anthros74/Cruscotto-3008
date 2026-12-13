@@ -25,12 +25,12 @@ fun Context.glassCard(color: Int, alpha: Int, radius: Float = 28f): GradientDraw
     if (alpha < 250) setStroke(dp(1f), Color.argb(30, 255, 255, 255))  // glass edge only when see-through
 }
 
-const val SLOT_COUNT = 5
+const val SLOT_COUNT = 8
 const val GEMINI = "gemini"
 const val YOUTUBE = "com.google.android.youtube"
 
 /**
- * Four slots: YouTube plus the family contacts by default.
+ * Eight places (2 columns x 4 rows): YouTube, Gemini and five contacts by default.
  * Values: app package, "contact:<key>/<id>", "find:<name>" (still to look up), or "" for "+".
  */
 fun SharedPreferences.slots(): MutableList<String> {
@@ -44,6 +44,16 @@ fun SharedPreferences.slots(): MutableList<String> {
     }
     while (list.size < SLOT_COUNT) list.add("")
     val out = list.take(SLOT_COUNT).toMutableList()
+    if (!getBoolean("family2Added", false)) {
+        // one-time: add Papuzzo and Annalonza in the new free places
+        for (name in listOf("Papuzzo", "Annalonza")) {
+            if (out.none { it.startsWith("find:") && it.removePrefix("find:").equals(name, true) }) {
+                val free = out.indexOfFirst { it.isEmpty() }
+                if (free >= 0) out[free] = "find:$name"
+            }
+        }
+        edit().putBoolean("family2Added", true).putBoolean("familyAdded", true).putString("slots", out.joinToString(",")).apply()
+    }
     if (!getBoolean("familyAdded", false)) {
         // one-time: the empty "+" places become Rosalia, Mattia, Jacopo
         val todo = family.filter { f -> out.none { it == f } }.toMutableList()

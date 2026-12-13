@@ -67,9 +67,10 @@ object M3 {
         val n = s.neutralPalette; val nv = s.neutralVariantPalette
         val hue = Hct.fromInt(p.tone(40)).hue
         val chroma = when (style) { 1 -> 52.0; 2 -> 44.0; 3 -> maxOf(30.0, Hct.fromInt(seed).chroma); else -> 38.0 }
-        val tiles = listOf(36.0, 108.0, 180.0, 252.0, 324.0).map {
-            val tp = TonalPalette.fromHueAndChroma((hue + it) % 360.0, chroma)
-            tp.tone(32) to tp.tone(92)
+        // eight tiles, eight hues 45° apart, alternating two depths so neighbours never look alike
+        val tiles = (0 until 8).map { i ->
+            val tp = TonalPalette.fromHueAndChroma((hue + 22.5 + i * 45.0) % 360.0, chroma)
+            tp.tone(if (i % 2 == 0) 30 else 38) to tp.tone(92)
         }
         return Palette(
             key, label,
