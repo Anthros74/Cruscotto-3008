@@ -128,9 +128,10 @@ class WeatherView(ctx: Context, private val font: Typeface) : View(ctx) {
             !isNight -> ((now - wx.sunrise).toFloat() / (wx.sunset - wx.sunrise).coerceAtLeast(1L)).coerceIn(0f, 1f)
             else -> (sinceSunset(wx, now).toFloat() / nightLength(wx)).coerceIn(0f, 1f)
         }
-        val bx = w * (0.1f + 0.8f * arcFrac)
-        val by = h * 0.62f - sin(PI * arcFrac).toFloat() * h * 0.48f
-        val br = min(w, h) * 0.085f
+        // arc kept in the middle of the panel, clear of the temperature on the left and the figures on the right
+        val bx = w * (0.36f + 0.3f * arcFrac)
+        val by = h * 0.5f - sin(PI * arcFrac).toFloat() * h * 0.34f
+        val br = min(w, h) * 0.07f
         val veiled = kind == WxKind.RAIN || kind == WxKind.STORM || kind == WxKind.FOG
         if (!isNight) {
             val pulse = 1f + 0.05f * sin(t * 1.2f)
