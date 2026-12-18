@@ -205,8 +205,13 @@ class MediaListener : NotificationListenerService()
 
 /** Opens the dashboard when the phone connects to the chosen car Bluetooth, closes it on disconnect. */
 class BtReceiver : BroadcastReceiver() {
-    @SuppressLint("MissingPermission")
     override fun onReceive(ctx: Context, intent: Intent) {
+        // never let the car connection take the app down: record what happened and move on
+        try { handle(ctx, intent) } catch (e: Throwable) { Diagnostics.note(ctx, "Bluetooth ${intent.action?.substringAfterLast('.')}", e) }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun handle(ctx: Context, intent: Intent) {
         val prefs = ctx.getSharedPreferences("cruscotto", Context.MODE_PRIVATE)
         val target = prefs.getString("car", "") ?: ""
         if (target.isEmpty()) return
@@ -220,12 +225,15 @@ class BtReceiver : BroadcastReceiver() {
         if (address != target) return
         when (intent.action) {
             BluetoothDevice.ACTION_ACL_CONNECTED -> {
-                if (Settings.canDrawOverlays(ctx)) {
-                    ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
+                if (!Settings.canDrawOverlays(ctx)) { Diagnostics.note(ctx, "auto: manca 'Mostra sopra altre app'"); return }
+                if (MainActivity.current != null) return  // already open
+                try {
+                    ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+                } catch (e: Exception) { Diagnostics.note(ctx, "auto: Android ha rifiutato l'apertura", e) }
             }
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
-                if (prefs.getBoolean("closeOnDisconnect", true)) MainActivity.current?.finish()
+                val act = MainActivity.current
+                if (prefs.getBoolean("closeOnDisconnect", true) && act != null && !act.isFinishing && !act.isDestroyed) act.runOnUiThread { act.finish() }
             }
         }
     }

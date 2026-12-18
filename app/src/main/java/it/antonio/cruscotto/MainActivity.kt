@@ -153,12 +153,20 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         if (current === this) current = null
-        controller?.unregisterCallback(mediaCallback)
+        // stop everything that could call back into a closed screen
+        themeAnim?.removeAllListeners(); themeAnim?.cancel(); themeAnim = null
+        handler.removeCallbacksAndMessages(null)
+        stopLocation()
+        try { controller?.unregisterCallback(mediaCallback) } catch (e: Exception) { }
+        controller = null
         if (sessionsListening) {
             try { getSystemService(MediaSessionManager::class.java).removeOnActiveSessionsChangedListener(sessionsListener) } catch (e: Exception) { }
+            sessionsListening = false
         }
         super.onDestroy()
     }
+
+    private val alive get() = !isFinishing && !isDestroyed
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -546,13 +554,13 @@ class MainActivity : Activity() {
     }
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
-        pickController(list ?: emptyList())
+        if (alive) pickController(list ?: emptyList())
     }
 
     private val mediaCallback = object : MediaController.Callback() {
-        override fun onMetadataChanged(metadata: MediaMetadata?) { updateMedia() }
-        override fun onPlaybackStateChanged(state: PlaybackState?) { updateMedia() }
-        override fun onSessionDestroyed() { pickController(emptyList()); connectMedia() }
+        override fun onMetadataChanged(metadata: MediaMetadata?) { if (alive) updateMedia() }
+        override fun onPlaybackStateChanged(state: PlaybackState?) { if (alive) updateMedia() }
+        override fun onSessionDestroyed() { if (alive) { pickController(emptyList()); connectMedia() } }
     }
 
     private fun connectMedia() {
@@ -616,7 +624,7 @@ class MainActivity : Activity() {
             coverKey = key
             Thread {
                 val seed = M3.seedFrom(bmp)
-                handler.post { if (seed != null && seed != coverSeed) { coverSeed = seed; if (prefs.getString("colorSource", "cover") == "cover") applyTheme(true) } }
+                handler.post { if (alive && seed != null && seed != coverSeed) { coverSeed = seed; if (prefs.getString("colorSource", "cover") == "cover") applyTheme(true) } }
             }.start()
         }
     }
@@ -684,6 +692,7 @@ class MainActivity : Activity() {
         try {
             val w = WeatherRepo.fetch(lat, lon, place)
             handler.post {
+                if (!alive) return@post
                 weather = w
                 weatherView.weather = w
                 weatherAt = System.currentTimeMillis()

@@ -148,6 +148,10 @@ class SettingsActivity : Activity() {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }
 
+        section("Diagnostica")
+        row("Ultimi arresti e errori", "Apri") { showReport() }
+        note("Se l'app si chiude da sola, apri qui e tocca Invia: mandami il testo in chat.")
+
         section("Versione")
         note("Cruscotto 3008 · rev " + try { packageManager.getPackageInfo(packageName, 0).longVersionCode } catch (e: Exception) { 0L })
     }
@@ -183,6 +187,21 @@ class SettingsActivity : Activity() {
         dialog().setTitle("Livello di trasparenza").setView(box)
             .setPositiveButton("Salva") { _, _ -> sp.edit().putInt("glassPct", bar.progress).apply(); render() }
             .setNegativeButton("Annulla", null).show()
+    }
+
+    private fun showReport() {
+        val text = Diagnostics.report(this)
+        val tv = TextView(this).apply {
+            this.text = text; textSize = 12f; setTextIsSelectable(true)
+            typeface = android.graphics.Typeface.MONOSPACE; setPadding(dp(20f), dp(8f), dp(20f), dp(8f))
+        }
+        val scroll = ScrollView(this).apply { addView(tv) }
+        dialog().setTitle("Diagnostica").setView(scroll)
+            .setPositiveButton("Invia") { _, _ ->
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Invia diagnostica"))
+            }
+            .setNeutralButton("Azzera") { _, _ -> Diagnostics.clear(this); Toast.makeText(this, "Registro azzerato", Toast.LENGTH_SHORT).show() }
+            .setNegativeButton("Chiudi", null).show()
     }
 
     private fun ok(b: Boolean) = if (b) "Attivo" else "Da attivare"
