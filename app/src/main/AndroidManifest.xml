@@ -28,8 +28,8 @@
     <application
         android:name=".App"
         android:label="Cruscotto 3008"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_nino3008"
+        android:roundIcon="@mipmap/ic_nino3008"
         android:theme="@style/Cruscotto"
         android:supportsRtl="false">
 
@@ -38,12 +38,21 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode">
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
+
+        <!-- new launcher entry: One UI treats it as a new app icon and redraws it (NiNo green on the blue 3008) -->
+        <activity-alias
+            android:name=".Avvio3008"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:label="Cruscotto 3008"
+            android:icon="@mipmap/ic_nino3008"
+            android:roundIcon="@mipmap/ic_nino3008">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
         <activity
             android:name=".SettingsActivity"
