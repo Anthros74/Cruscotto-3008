@@ -104,11 +104,11 @@ class WeatherView(ctx: Context, private val font: Typeface) : View(ctx) {
         val isz = min(w * 0.28f, h * 0.3f)
         val icx = w * 0.62f; var icy = pad + isz * 0.5f
         var rot = 0f
-        // a clear sunny day: the sun keeps turning slowly (light redraw, about 12 times a second)
+        // a clear sunny day: the sun turns and pulses, but only during NiNo's animation (battery)
         val sunny = wx.kind == WxKind.SUN && wx.day && !wx.label.startsWith("Poco")
         if (anim) { icy += sin(t * 3.2f) * 5 * d; rot = sin(t * 2.4f) * 5f }
-        if (sunny) rot = (System.currentTimeMillis() % 30_000L) / 30_000f * 360f
-        val sunScale = if (sunny) 1f + 0.03f * sin(System.currentTimeMillis() / 700f) else 1f
+        if (anim && sunny) rot = t * 45f
+        val sunScale = if (anim && sunny) 1f + 0.04f * sin(t * 4f) else 1f
         drawIcon(canvas, icon(wx.kind, wx.day, wx.label), icx, icy, isz * sunScale, rot)
         if (anim) particles(canvas, wx.kind, icx, icy + isz * 0.35f, isz, t, f)
 
@@ -194,7 +194,7 @@ class WeatherView(ctx: Context, private val font: Typeface) : View(ctx) {
             canvas.restore()
         }
 
-        if (anim) postInvalidateDelayed(33) else if (sunny) postInvalidateDelayed(80)
+        if (anim) postInvalidateDelayed(33)
     }
 
     /** Short-lived effects around the icon: rain, snow, fog, lightning, sun sparkle. */
