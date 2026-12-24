@@ -31,6 +31,9 @@ class WeatherView(ctx: Context, private val font: Typeface) : View(ctx) {
         set(v) { field = v; invalidate() }
     var trip: Trip? = null
         set(v) { field = v; invalidate() }
+    /** Weather at the trip destination, shown next to B. */
+    var destWeather: Weather? = null
+        set(v) { field = v; invalidate() }
     /** Kept for the settings slider: the board has no cards any more. */
     var skyAlpha = 255
 
@@ -101,8 +104,12 @@ class WeatherView(ctx: Context, private val font: Typeface) : View(ctx) {
         val isz = min(w * 0.28f, h * 0.3f)
         val icx = w * 0.62f; var icy = pad + isz * 0.5f
         var rot = 0f
+        // a clear sunny day: the sun keeps turning slowly (light redraw, about 12 times a second)
+        val sunny = wx.kind == WxKind.SUN && wx.day && !wx.label.startsWith("Poco")
         if (anim) { icy += sin(t * 3.2f) * 5 * d; rot = sin(t * 2.4f) * 5f }
-        drawIcon(canvas, icon(wx.kind, wx.day, wx.label), icx, icy, isz, rot)
+        if (sunny) rot = (System.currentTimeMillis() % 30_000L) / 30_000f * 360f
+        val sunScale = if (sunny) 1f + 0.03f * sin(System.currentTimeMillis() / 700f) else 1f
+        drawIcon(canvas, icon(wx.kind, wx.day, wx.label), icx, icy, isz * sunScale, rot)
         if (anim) particles(canvas, wx.kind, icx, icy + isz * 0.35f, isz, t, f)
 
         // figures on the right
@@ -120,7 +127,8 @@ class WeatherView(ctx: Context, private val font: Typeface) : View(ctx) {
         val yTrip = h * 0.56f
         val x0 = pad + 6 * d; val x1 = w - pad - 6 * d
         if (tr != null) {
-            val title = (tr.destination?.let { "verso $it" } ?: "in viaggio") + " · " + tr.app
+            val dest = tr.destination?.let { if (it.length > 24) it.take(23) + "…" else it }
+            val title = (dest?.let { "verso $it" } ?: "in viaggio") + " · " + tr.app
             Lav.text(canvas, ctx, title, x0 - 6 * d, yTrip - carH - 8 * d, 18 * d, Lav.CREAM, Paint.Align.LEFT, p)
             Lav.track(canvas, x0, yTrip, x1, yTrip, pl.track, 7 * d, p)
             val px = x0 + (x1 - x0) * tr.progress
@@ -135,6 +143,16 @@ class WeatherView(ctx: Context, private val font: Typeface) : View(ctx) {
             tr.minutes?.let { parts.add(if (it >= 60) "${it / 60} h ${it % 60} min" else "$it min") }
             val etaTxt = (tr.eta?.let { "arrivo $it" } ?: "") + (if (parts.isNotEmpty()) (if (tr.eta != null) " · " else "") + parts.joinToString(" · ") else "")
             Lav.text(canvas, ctx, etaTxt, x1 - 16 * d, yTrip + 26 * d, 16 * d, Lav.CREAM, Paint.Align.RIGHT, p)
+            destWeather?.let { dw ->
+                // weather at B: icon, temperature, place
+                val tx = x1
+                val iy = yTrip - carH * 0.5f - 12 * d
+                Lav.patata(canvas, ctx, "${dw.temp}°", tx, iy + 9 * d, 24 * d, Lav.CREAM, Paint.Align.RIGHT, p)
+                p.reset(); p.typeface = Lav.fill(ctx); p.textSize = 24 * d
+                val tw = p.measureText("${dw.temp}°")
+                drawIcon(canvas, icon(dw.kind, dw.day, dw.label), tx - tw - 22 * d, iy, 36 * d)
+                Lav.text(canvas, ctx, "a ${dw.place}".take(22), tx, iy - 20 * d, 14 * d, Lav.SUB, Paint.Align.RIGHT, p)
+            }
             if (car != null) {
                 val hop = if (anim) abs(sin(t * 5f)) * 10 * d else 0f
                 val cx = px.coerceIn(x0 + carW * 0.3f, x1 - carW * 0.3f)
@@ -176,7 +194,7 @@ class WeatherView(ctx: Context, private val font: Typeface) : View(ctx) {
             canvas.restore()
         }
 
-        if (anim) postInvalidateDelayed(33)
+        if (anim) postInvalidateDelayed(33) else if (sunny) postInvalidateDelayed(80)
     }
 
     /** Short-lived effects around the icon: rain, snow, fog, lightning, sun sparkle. */

@@ -143,11 +143,35 @@ class MainActivity : Activity() {
         connectMedia()
         handler.removeCallbacks(weatherLoop); handler.post(weatherLoop)
         handler.removeCallbacks(progressLoop); handler.post(progressLoop)
-        startLocation()
         Nav.listen(navListener)
     }
 
-    private val navListener: (Trip?) -> Unit = { t -> if (alive) weatherView.trip = t }
+    private var destName: String? = null
+
+    /** Trip from Waze or Maps; when the destination changes, its weather is fetched too. */
+    private val navListener: (Trip?) -> Unit = { t ->
+        if (alive) {
+            weatherView.trip = t
+            val dest = t?.destination
+            if (t == null) { destName = null; weatherView.destWeather = null }
+            else if (dest != null && dest != destName) { destName = dest; Thread { loadDestWeather(dest) }.start() }
+        }
+    }
+
+    private fun loadDestWeather(dest: String) {
+        try {
+            @Suppress("DEPRECATION")
+            val a = Geocoder(this, Locale.ITALIAN).getFromLocationName(dest, 1)?.firstOrNull() ?: return
+            val name = a.locality ?: a.subAdminArea ?: dest
+            val w = WeatherRepo.fetch(a.latitude, a.longitude, name)
+            handler.post { if (alive && destName == dest) weatherView.destWeather = w }
+        } catch (e: Exception) { Diagnostics.note(this, "meteo destinazione '$dest'", e) }
+    }
+
+    private fun refreshWeatherNow() {
+        handler.removeCallbacks(weatherLoop); handler.post(weatherLoop)
+        destName?.let { d -> Thread { loadDestWeather(d) }.start() }
+    }
 
     override fun onPause() {
         Nav.unlisten(navListener)
@@ -182,7 +206,6 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         handler.removeCallbacks(weatherLoop); handler.post(weatherLoop)
-        startLocation()
         buildStrip()
     }
 
@@ -275,11 +298,12 @@ class MainActivity : Activity() {
 
         // weather in the middle: still, NiNo plays every 5 minutes or when touched
         weatherView = WeatherView(this, font)
-        weatherView.setOnClickListener { weatherView.play() }
-        weatherView.setOnLongClickListener {
-            handler.removeCallbacks(weatherLoop); handler.post(weatherLoop)
-            Toast.makeText(this, "Aggiorno il meteo…", Toast.LENGTH_SHORT).show(); true
+        // touch: fresh weather now (otherwise once an hour) and NiNo plays
+        weatherView.setOnClickListener {
+            refreshWeatherNow(); weatherView.play()
+            Toast.makeText(this, "Aggiorno il meteo…", Toast.LENGTH_SHORT).show()
         }
+        weatherView.setOnLongClickListener { weatherView.play(); true }
         content.addView(weatherView, lp(0, -1, 1f).apply { leftMargin = dp(14f); rightMargin = dp(10f) })
 
         // right: YouTube, Gemini and the family as chunky square tiles
@@ -657,8 +681,8 @@ class MainActivity : Activity() {
 
     private val weatherLoop = object : Runnable {
         override fun run() {
-            Thread { loadWeather() }.start()
-            handler.postDelayed(this, 15 * 60 * 1000L)
+            freshLocation { loc -> Thread { loadWeather(loc) }.start() }
+            handler.postDelayed(this, 60 * 60_000L)   // once an hour: kind to the battery
         }
     }
 
@@ -672,8 +696,29 @@ class MainActivity : Activity() {
         }.maxByOrNull { it.time }
     }
 
-    private fun loadWeather() {
-        val loc = lastLocation()
+    /** One fresh position for each refresh, no continuous tracking. */
+    @SuppressLint("MissingPermission")
+    private fun freshLocation(done: (Location?) -> Unit) {
+        if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) { done(null); return }
+        val lm = getSystemService(LocationManager::class.java) ?: run { done(lastLocation()); return }
+        val provider = when {
+            android.os.Build.VERSION.SDK_INT >= 31 && lm.hasProvider(LocationManager.FUSED_PROVIDER) -> LocationManager.FUSED_PROVIDER
+            lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+            else -> null
+        }
+        if (provider == null) { done(lastLocation()); return }
+        var answered = false
+        val fallback = Runnable { if (!answered) { answered = true; done(lastLocation()) } }
+        handler.postDelayed(fallback, 8000)
+        try {
+            lm.getCurrentLocation(provider, null, mainExecutor) { loc ->
+                if (!answered) { answered = true; handler.removeCallbacks(fallback); if (loc != null) lastLoc = loc; done(loc ?: lastLocation()) }
+            }
+        } catch (e: Exception) { handler.removeCallbacks(fallback); if (!answered) { answered = true; done(lastLocation()) } }
+    }
+
+    private fun loadWeather(fresh: Location? = null) {
+        val loc = fresh ?: lastLocation()
         val lat = loc?.latitude ?: ANZIO_LAT
         val lon = loc?.longitude ?: ANZIO_LON
         var place = "Anzio"
@@ -701,5 +746,5 @@ class MainActivity : Activity() {
         }
     }
 
-    private val retry = Runnable { Thread { loadWeather() }.start() }
+    private val retry = Runnable { Thread { loadWeather(null) }.start() }
 }
