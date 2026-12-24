@@ -5,6 +5,7 @@ package it.antonio.cruscotto
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
+import com.google.android.material.color.utilities.Blend
 import com.google.android.material.color.utilities.DynamicScheme
 import com.google.android.material.color.utilities.Hct
 import com.google.android.material.color.utilities.QuantizerCelebi
@@ -26,7 +27,10 @@ data class Palette(
     val bg: Int, val panel: Int, val panelHigh: Int, val ink: Int, val mute: Int, val outline: Int,
     val a1: Int, val onA1: Int, val a2: Int, val a3: Int,
     val c1: Int, val onC1: Int, val c3: Int, val onC3: Int,
-    val tiles: List<Pair<Int, Int>>
+    val tiles: List<Pair<Int, Int>>,
+    // Lavagna (Studio Deer): the board leans toward the cover, the track takes its colour
+    val board1: Int = 0xFF2546B0.toInt(), val board2: Int = 0xFF14236B.toInt(), val board3: Int = 0xFF060B26.toInt(),
+    val track: Int = 0xFF2FC0F7.toInt(), val trackDeep: Int = 0xFF1A6FD6.toInt(), val orange: Int = 0xFFF97A26.toInt()
 ) {
     fun tile(i: Int): Pair<Int, Int> = tiles[((i % tiles.size) + tiles.size) % tiles.size]
 }
@@ -72,12 +76,24 @@ object M3 {
             val tp = TonalPalette.fromHueAndChroma((hue + 22.5 + i * 45.0) % 360.0, chroma)
             tp.tone(if (i % 2 == 0) 30 else 38) to tp.tone(92)
         }
+        // Lavagna: Deer base colours, nudged toward the cover so nothing clashes
+        val seedHct = Hct.fromInt(seed)
+        val soft = TonalPalette.fromHueAndChroma(seedHct.hue, seedHct.chroma.coerceIn(20.0, 44.0))
+        val vivid = TonalPalette.fromHueAndChroma(seedHct.hue, maxOf(seedHct.chroma, 56.0))
+        val b1 = blend(0xFF2546B0.toInt(), soft.tone(30), 0.38f)
+        val b2 = blend(0xFF14236B.toInt(), soft.tone(16), 0.38f)
+        val b3 = blend(0xFF060B26.toInt(), soft.tone(6), 0.30f)
+        val trk = vivid.tone(72); val trkDeep = vivid.tone(45)
+        val cream = 0xFFFFF8E6.toInt()
+        val appTiles = listOf(trkDeep to cream, blend(trkDeep, 0xFF6236CC.toInt(), 0.5f) to cream, blend(b1, 0xFF14236B.toInt(), 0.4f) to cream) + tiles
         return Palette(
             key, label,
             bg = n.tone(6), panel = n.tone(12), panelHigh = n.tone(22), ink = n.tone(90), mute = nv.tone(80), outline = nv.tone(60),
             a1 = p.tone(80), onA1 = p.tone(20), a2 = t.tone(82), a3 = sec.tone(80),
             c1 = p.tone(30), onC1 = p.tone(90), c3 = t.tone(30), onC3 = t.tone(90),
-            tiles = tiles
+            tiles = appTiles,
+            board1 = b1, board2 = b2, board3 = b3, track = trk, trackDeep = trkDeep,
+            orange = Blend.harmonize(0xFFF97A26.toInt(), seed)
         )
     }
 
@@ -105,6 +121,8 @@ object M3 {
         blend(a.mute, b.mute, f), blend(a.outline, b.outline, f),
         blend(a.a1, b.a1, f), blend(a.onA1, b.onA1, f), blend(a.a2, b.a2, f), blend(a.a3, b.a3, f),
         blend(a.c1, b.c1, f), blend(a.onC1, b.onC1, f), blend(a.c3, b.c3, f), blend(a.onC3, b.onC3, f),
-        a.tiles.zip(b.tiles).map { (x, y) -> blend(x.first, y.first, f) to blend(x.second, y.second, f) }
+        a.tiles.zip(b.tiles).map { (x, y) -> blend(x.first, y.first, f) to blend(x.second, y.second, f) },
+        blend(a.board1, b.board1, f), blend(a.board2, b.board2, f), blend(a.board3, b.board3, f),
+        blend(a.track, b.track, f), blend(a.trackDeep, b.trackDeep, f), blend(a.orange, b.orange, f)
     )
 }

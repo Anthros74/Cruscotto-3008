@@ -9,6 +9,7 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
 import android.graphics.Typeface
 import android.location.Geocoder
 import android.location.Location
@@ -60,7 +61,8 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val icons by lazy { IconProvider(this) }
 
-    private lateinit var backdrop: BackdropView
+    private lateinit var board: BoardView
+    private lateinit var battery: BatteryView
     private lateinit var content: LinearLayout
     private lateinit var clockCard: FrameLayout
     private lateinit var clock: ClockView
@@ -70,7 +72,7 @@ class MainActivity : Activity() {
     private lateinit var art: SquareImageView
     private lateinit var title: TextView
     private lateinit var artist: TextView
-    private lateinit var progress: WavyProgress
+    private lateinit var progress: TrackProgress
     private lateinit var prevBtn: ImageButton
     private lateinit var playBtn: ImageButton
     private lateinit var nextBtn: ImageButton
@@ -142,9 +144,13 @@ class MainActivity : Activity() {
         handler.removeCallbacks(weatherLoop); handler.post(weatherLoop)
         handler.removeCallbacks(progressLoop); handler.post(progressLoop)
         startLocation()
+        Nav.listen(navListener)
     }
 
+    private val navListener: (Trip?) -> Unit = { t -> if (alive) weatherView.trip = t }
+
     override fun onPause() {
+        Nav.unlisten(navListener)
         stopLocation()
         handler.removeCallbacks(weatherLoop)
         handler.removeCallbacks(progressLoop)
@@ -203,88 +209,88 @@ class MainActivity : Activity() {
     private fun buildUi() {
         val gap = dp(8f)
         val root = FrameLayout(this)
-        backdrop = BackdropView(this)
-        root.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
-
+        board = BoardView(this)
+        root.addView(board, FrameLayout.LayoutParams(-1, -1))
         content = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         root.addView(content, FrameLayout.LayoutParams(-1, -1))
-        // same small margin on every side: the camera hole sits over the clock card's corner, which stays empty
-        content.setPadding(gap, gap, gap, gap)
+        content.setPadding(dp(14f), gap, gap, gap)
+        val hand = Lav.hand(this)
 
-        // 1. clock
+        // left column, written straight on the board: clock, NiNo with the battery, music
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         clockCard = FrameLayout(this)
         clock = ClockView(this, font)
-        clock.setOnClickListener {
-            clock.face = clock.face + 1
-            prefs.edit().putInt("face", clock.face).apply()
-        }
+        clock.setOnClickListener { clock.face = clock.face + 1; prefs.edit().putInt("face", clock.face).apply() }
         clock.setOnLongClickListener { openSettings(); true }
-        clockCard.addView(clock, FrameLayout.LayoutParams(-1, -1))
+        clockCard.addView(clock, FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(18f) })
         rev = TextView(this).apply {
-            textSize = 12f; typeface = Typeface.DEFAULT_BOLD
+            textSize = 13f; typeface = hand; setTextColor(Lav.SUB)
             val code = try { packageManager.getPackageInfo(packageName, 0).longVersionCode } catch (e: Exception) { 0L }
             text = "rev $code"
         }
-        clockCard.addView(rev, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(16f), dp(14f), 0, 0) })
+        clockCard.addView(rev, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(8f), 0, 0, 0) })
         gearBtn = ImageButton(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            setPadding(dp(9f), dp(9f), dp(12f), dp(12f))
             contentDescription = "Impostazioni"
+            background = chunky(Lav.CREAM, 17f, 3f, 2f)
+            setImageDrawable(Glyph(Glyph.SETTINGS, Lav.INK))
             setOnClickListener { openSettings() }
         }
-        clockCard.addView(gearBtn, FrameLayout.LayoutParams(dp(36f), dp(36f), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(8f), dp(8f), 0) })
-        // left column: clock above, music below, both square
-        val leftCol = TileGrid(this, 1, 2, gap)
-        leftCol.addView(clockCard)
-        content.addView(leftCol, lp(-2, -1))
+        clockCard.addView(gearBtn, FrameLayout.LayoutParams(dp(36f), dp(36f), Gravity.TOP or Gravity.END))
+        left.addView(clockCard, lp(-1, dp(146f)))
+        battery = BatteryView(this)
+        left.addView(battery, lp(-1, dp(72f)))
 
-        // 2. weather
+        mediaCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setOnClickListener { openPlayerApp() }
+        }
+        val artFrame = FrameLayout(this).apply { setPadding(dp(2.5f), dp(2.5f), dp(6.5f), dp(6.5f)) }
+        art = SquareImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        roundClip(art, 14f)
+        art.setOnClickListener { openPlayerApp() }
+        artFrame.addView(art, FrameLayout.LayoutParams(-1, -1))
+        artFrame.background = chunky(Lav.INK, 16f)
+        mediaCard.addView(artFrame, lp(dp(90f), dp(90f)))
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        title = TextView(this).apply { textSize = 18f; typeface = hand; maxLines = 3; ellipsize = TextUtils.TruncateAt.END; setTextColor(Lav.CREAM); setLineSpacing(0f, 0.9f) }
+        artist = TextView(this).apply { textSize = 14f; typeface = hand; maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setTextColor(Lav.SUB) }
+        texts.addView(title); texts.addView(artist)
+        mediaCard.addView(texts, lp(0, -2, 1f).apply { leftMargin = dp(10f) })
+        left.addView(mediaCard, lp(-1, 0, 1f))
+        progress = TrackProgress(this)
+        left.addView(progress, lp(-1, dp(24f)).apply { topMargin = dp(2f) })
+        val ctl = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        prevBtn = ImageButton(this); playBtn = ImageButton(this); nextBtn = ImageButton(this)
+        for (b in listOf(prevBtn, playBtn, nextBtn)) { b.scaleType = ImageView.ScaleType.FIT_CENTER; b.setPadding(dp(11f), dp(11f), dp(14f), dp(14f)) }
+        prevBtn.setOnClickListener { controller?.transportControls?.skipToPrevious() }
+        nextBtn.setOnClickListener { controller?.transportControls?.skipToNext() }
+        playBtn.setOnClickListener { togglePlay() }
+        ctl.addView(prevBtn, lp(dp(42f), dp(42f)))
+        ctl.addView(playBtn, lp(dp(54f), dp(54f)).apply { leftMargin = dp(14f) })
+        ctl.addView(nextBtn, lp(dp(42f), dp(42f)).apply { leftMargin = dp(14f) })
+        left.addView(ctl, lp(-1, dp(58f)))
+        content.addView(left, lp(dp(222f), -1))
+
+        // weather in the middle: still, NiNo plays every 5 minutes or when touched
         weatherView = WeatherView(this, font)
-        weatherView.setOnClickListener { weatherView.nextPage() }
+        weatherView.setOnClickListener { weatherView.play() }
         weatherView.setOnLongClickListener {
             handler.removeCallbacks(weatherLoop); handler.post(weatherLoop)
             Toast.makeText(this, "Aggiorno il meteo…", Toast.LENGTH_SHORT).show(); true
         }
-        content.addView(weatherView, lp(0, -1, 1f).apply { leftMargin = gap })
+        content.addView(weatherView, lp(0, -1, 1f).apply { leftMargin = dp(14f); rightMargin = dp(10f) })
 
-        // 3. player: whole square cover, then title, progress, controls
-        mediaCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12f), dp(12f), dp(12f), dp(10f))
-            setOnClickListener { openPlayerApp() }
+        // right: YouTube, Gemini and the family as chunky square tiles
+        strip = TileGrid(this, 2, SLOT_COUNT / 2, dp(9f))
+        content.addView(strip, lp(-2, -1))
+
+        // faint dividers on the board between the three zones
+        content.viewTreeObserver.addOnGlobalLayoutListener {
+            val a = left.right + dp(7f).toFloat(); val b = weatherView.right + dp(5f).toFloat()
+            if (board.dividers.size != 2 || board.dividers[0] != a || board.dividers[1] != b) board.dividers = floatArrayOf(a, b)
         }
-        // square card: cover on the left (whole, never cropped), title and artist beside it
-        val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        art = SquareImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        roundClip(art, 16f)
-        art.setOnClickListener { openPlayerApp() }
-        topRow.addView(art, lp(-2, -1))
-        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM }
-        title = TextView(this).apply { textSize = 15f; typeface = font; maxLines = 3; ellipsize = TextUtils.TruncateAt.END }
-        artist = TextView(this).apply { textSize = 12f; maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(2f), 0, 0) }
-        texts.addView(title); texts.addView(artist)
-        topRow.addView(texts, lp(0, -1, 1f).apply { leftMargin = dp(10f) })
-        mediaCard.addView(topRow, lp(-1, 0, 1f))
-        progress = WavyProgress(this)
-        mediaCard.addView(progress, lp(-1, dp(14f)).apply { topMargin = dp(6f) })
-        val ctl = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        prevBtn = ImageButton(this); playBtn = ImageButton(this); nextBtn = ImageButton(this)
-        for (b in listOf(prevBtn, playBtn, nextBtn)) { b.scaleType = ImageView.ScaleType.FIT_CENTER; b.setPadding(dp(10f), dp(10f), dp(10f), dp(10f)) }
-        prevBtn.setOnClickListener { controller?.transportControls?.skipToPrevious() }
-        nextBtn.setOnClickListener { controller?.transportControls?.skipToNext() }
-        playBtn.setOnClickListener { togglePlay() }
-        ctl.addView(prevBtn, lp(dp(40f), dp(40f)))
-        ctl.addView(View(this), lp(0, 1, 1f))
-        ctl.addView(playBtn, lp(dp(50f), dp(50f)))
-        ctl.addView(View(this), lp(0, 1, 1f))
-        ctl.addView(nextBtn, lp(dp(40f), dp(40f)))
-        mediaCard.addView(ctl, lp(-1, -2).apply { topMargin = dp(4f) })
-        leftCol.addView(mediaCard)
-
-        // 4. app strip: YouTube, Gemini and the family, each tile in its own colour
-        strip = TileGrid(this, 2, SLOT_COUNT / 2, dp(7f))
-        content.addView(strip, lp(-2, -1).apply { leftMargin = gap })
-
         setContentView(root)
     }
 
@@ -299,7 +305,6 @@ class MainActivity : Activity() {
     /** Re-reads settings and slides smoothly to the new colours. */
     private fun applyTheme(animate: Boolean = false) {
         glass = Glass.percent(prefs)
-        backdrop.animated = prefs.getBoolean("bgAnim", true)
         val to = targetPalette()
         themeAnim?.cancel()
         if (!animate) { palette = to; applyColors(); buildStrip(); return }
@@ -315,29 +320,19 @@ class MainActivity : Activity() {
     }
 
     private fun applyColors() {
-        val a = Glass.panelAlpha(glass)
         val pl = palette
-        window.decorView.setBackgroundColor(pl.bg)
-        backdrop.palette = pl
-        clockCard.background = glassCard(pl.c1, a)
+        window.decorView.setBackgroundColor(pl.board3)
+        board.palette = pl
         clock.palette = pl
-        rev.setTextColor(withAlpha(pl.onC1, 200))
-        gearBtn.background = glassCard(pl.onC1, 36, 21f)
-        gearBtn.setImageDrawable(Glyph(Glyph.SETTINGS, pl.onC1))
         weatherView.palette = pl
-        weatherView.skyAlpha = Glass.skyAlpha(glass)
-        roundClip(weatherView, 28f)
-        mediaCard.background = glassCard(pl.c3, a)
-        title.setTextColor(pl.onC3)
-        artist.setTextColor(withAlpha(pl.onC3, 190))
-        progress.active = pl.a2; progress.track = withAlpha(pl.onC3, 60); progress.invalidate()
-        prevBtn.background = glassCard(pl.onC3, 30, 21f)
-        nextBtn.background = glassCard(pl.onC3, 30, 21f)
-        prevBtn.setImageDrawable(Glyph(Glyph.PREV, pl.onC3))
-        nextBtn.setImageDrawable(Glyph(Glyph.NEXT, pl.onC3))
+        progress.color = pl.track
+        prevBtn.background = chunky(Lav.CREAM, 21f, 3f)
+        nextBtn.background = chunky(Lav.CREAM, 21f, 3f)
+        prevBtn.setImageDrawable(Glyph(Glyph.PREV, Lav.INK))
+        nextBtn.setImageDrawable(Glyph(Glyph.NEXT, Lav.INK))
         for ((i, tv) in tileViews.withIndex()) {
             val (bg, on) = tileFixed.getOrNull(i) ?: pl.tile(tileDyn.getOrElse(i) { i })
-            tv.first.background = glassCard(bg, a, 24f)
+            tv.first.background = chunky(bg, 24f)
             tv.second.setTextColor(on)
         }
         updateMedia()
@@ -364,11 +359,12 @@ class MainActivity : Activity() {
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                background = glassCard(bg, a, 24f)
+                background = chunky(bg, 24f)
+                setPadding(0, 0, dp(4f), dp(4f))
             }
             val iv = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
             val tv = TextView(this).apply {
-                textSize = 11f; setTextColor(on); maxLines = 1; gravity = Gravity.CENTER
+                textSize = 14f; typeface = Lav.hand(this@MainActivity); setTextColor(on); maxLines = 1; gravity = Gravity.CENTER
                 ellipsize = TextUtils.TruncateAt.END
             }
             tileViews.add(tile to tv)
@@ -376,7 +372,7 @@ class MainActivity : Activity() {
             when {
                 isContact -> {
                     val fallback = value.removePrefix("find:").substringBefore(" ")
-                    iv.setImageBitmap(Contacts.avatar(this, person, if (value.startsWith("find:")) fallback else "?", on, bg, px))
+                    iv.setImageBitmap(Contacts.avatar(this, person, if (value.startsWith("find:")) fallback else "?", Lav.CREAM, Lav.INK, px))
                     tv.text = person?.firstName ?: fallback
                     showLabel = true
                     tile.setOnClickListener { callPerson(person, value) }
@@ -594,10 +590,9 @@ class MainActivity : Activity() {
         val c = controller
         val playing = c?.playbackState?.state == PlaybackState.STATE_PLAYING
         // M3 Expressive: round when paused, rounded square while playing
-        playBtn.background = glassCard(palette.a1, 255, if (playing) 18f else 28f)
-        playBtn.setImageDrawable(Glyph(if (playing) Glyph.PAUSE else Glyph.PLAY, palette.onA1))
-        progress.playing = playing
-        val emptyArt = glassCard(withAlpha(palette.onC3, 40), 255, 18f)
+        playBtn.background = chunky(palette.track, if (playing) 16f else 27f, 3f)
+        playBtn.setImageDrawable(Glyph(if (playing) Glyph.PAUSE else Glyph.PLAY, Lav.INK))
+        val emptyArt = GradientDrawable().apply { setColor(palette.board1); cornerRadius = dp(14f).toFloat() }
         if (c == null) {
             art.setImageDrawable(null); art.background = emptyArt
             if (!notifAccess()) {
@@ -641,7 +636,7 @@ class MainActivity : Activity() {
                 }
                 progress.progress = pos.coerceIn(0, dur).toFloat() / dur
             }
-            handler.postDelayed(this, 1000)
+            handler.postDelayed(this, 5000)   // a still bar, moved every few seconds: easy on the battery
         }
     }
 

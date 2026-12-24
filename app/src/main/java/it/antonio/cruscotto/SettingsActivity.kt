@@ -124,6 +124,7 @@ class SettingsActivity : Activity() {
 
         section("Auto")
         row("Bluetooth della 3008", carLabel()) { pickCar() }
+        note("Collegato alla 3008, il cruscotto si apre quando giri il telefono in orizzontale. In verticale non si apre mai.")
         row("Alla disconnessione", if (sp.getBoolean("closeOnDisconnect", true)) "Chiudi il cruscotto" else "Lascialo aperto") {
             choose("Quando scendi dall'auto", listOf("Chiudi il cruscotto", "Lascialo aperto"), if (sp.getBoolean("closeOnDisconnect", true)) 0 else 1) {
                 sp.edit().putBoolean("closeOnDisconnect", it == 0).apply()
@@ -138,6 +139,9 @@ class SettingsActivity : Activity() {
         row("Dispositivi nelle vicinanze, per riconoscere l'auto", ok(bt)) { requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 2) }
         row("Rubrica, per i contatti di famiglia", ok(Contacts.canRead(this))) { requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 5) }
         row("Telefono, per chiamare con un tocco", ok(Contacts.canCall(this))) { requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), 6) }
+        row("Notifiche, per l'avviso fisso mentre sei in auto", ok(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
+        }
         row("Mostra sopra altre app, per l'avvio automatico", ok(Settings.canDrawOverlays(this))) {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }

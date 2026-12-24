@@ -33,11 +33,11 @@ object Contacts {
     fun fixedColors(name: String): Pair<Int, Int>? {
         val n = name.lowercase()
         return when {
-            "rosalia" in n -> 0xFF8E3563.toInt() to 0xFFFFD9EB.toInt()     // rosa
-            "mattia" in n -> 0xFF2F6B39.toInt() to 0xFFC9F2CF.toInt()      // verde
-            "jacopo" in n -> 0xFF1C6F8F.toInt() to 0xFFCDEFFF.toInt()      // azzurro
-            "papuzzo" in n -> 0xFF1E2C66.toInt() to 0xFFD7DEFF.toInt()     // blu scuro
-            "anna laura" in n || "annalaura" in n || "laura" in n -> 0xFFA2531B.toInt() to 0xFFFFDCC4.toInt() // arancione
+            "rosalia" in n -> 0xFFFF6A9E.toInt() to Lav.INK      // rosa (Lavagna)
+            "mattia" in n -> 0xFFB6F03C.toInt() to Lav.INK       // verde lime
+            "jacopo" in n -> 0xFF2FC0F7.toInt() to Lav.INK       // azzurro
+            "papuzzo" in n -> 0xFF2A55C9.toInt() to Lav.CREAM    // blu
+            "anna laura" in n || "annalaura" in n || "laura" in n -> 0xFFF97A26.toInt() to Lav.INK // arancio
             else -> null
         }
     }
@@ -134,11 +134,13 @@ object Contacts {
             paint.shader = sh
             c.drawCircle(px / 2f, px / 2f, px / 2f, paint)
         } else {
-            paint.color = color
+            paint.color = ink
             c.drawCircle(px / 2f, px / 2f, px / 2f, paint)
+            paint.color = color
+            c.drawCircle(px / 2f, px / 2f, px / 2f - px * 0.05f, paint)
             paint.color = ink
             paint.textAlign = Paint.Align.CENTER
-            paint.typeface = Typeface.DEFAULT_BOLD
+            paint.typeface = Lav.hand(ctx)
             paint.textSize = px * 0.46f
             val letter = (p?.name ?: fallbackName).trim().take(1).uppercase()
             c.drawText(letter, px / 2f, px / 2f - (paint.descent() + paint.ascent()) / 2, paint)

@@ -200,8 +200,18 @@ class IconProvider(private val ctx: Context) {
     }
 }
 
-/** Needed only so Android lets us read what Spotify (or any player) is playing. */
-class MediaListener : NotificationListenerService()
+/** Lets us read what Spotify plays and the live trip from Waze or Google Maps. */
+class MediaListener : NotificationListenerService() {
+    override fun onListenerConnected() {
+        try { activeNotifications?.forEach { Nav.onPosted(this, it) } } catch (e: Exception) { }
+    }
+    override fun onNotificationPosted(sbn: android.service.notification.StatusBarNotification?) {
+        try { if (sbn != null) Nav.onPosted(this, sbn) } catch (e: Exception) { Diagnostics.note(this, "lettura navigatore", e) }
+    }
+    override fun onNotificationRemoved(sbn: android.service.notification.StatusBarNotification?) {
+        try { if (sbn != null) Nav.onRemoved(sbn) } catch (e: Exception) { }
+    }
+}
 
 /** Opens the dashboard when the phone connects to the chosen car Bluetooth, closes it on disconnect. */
 class BtReceiver : BroadcastReceiver() {
@@ -225,13 +235,11 @@ class BtReceiver : BroadcastReceiver() {
         if (address != target) return
         when (intent.action) {
             BluetoothDevice.ACTION_ACL_CONNECTED -> {
-                if (!Settings.canDrawOverlays(ctx)) { Diagnostics.note(ctx, "auto: manca 'Mostra sopra altre app'"); return }
-                if (MainActivity.current != null) return  // already open
-                try {
-                    ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
-                } catch (e: Exception) { Diagnostics.note(ctx, "auto: Android ha rifiutato l'apertura", e) }
+                // no longer opens straight away: waits for the phone to be turned to landscape
+                CarWatchService.start(ctx)
             }
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                CarWatchService.stop(ctx)
                 val act = MainActivity.current
                 if (prefs.getBoolean("closeOnDisconnect", true) && act != null && !act.isFinishing && !act.isDestroyed) act.runOnUiThread { act.finish() }
             }

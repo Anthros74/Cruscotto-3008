@@ -21,7 +21,7 @@ class ClockView(ctx: Context, private val font: Typeface) : View(ctx) {
 
     companion object {
         val FACES = listOf(
-            "Cifre grandi (Pixel)", "Anello dei secondi", "Analogico", "Forma Material",
+            "Lavagna (Deer Patata)", "Anello dei secondi", "Analogico", "Forma Material",
             "A parole", "A palette (flip)", "LED a punti", "Orbite"
         )
 
@@ -66,8 +66,14 @@ class ClockView(ctx: Context, private val font: Typeface) : View(ctx) {
         override fun run() {
             invalidate()
             val animating = System.currentTimeMillis() - minuteChangedAt < 700
-            val smooth = face == 1 || face == 2 || face == 3 || face == 7
-            postDelayed(this, if (!smooth && !animating) 1000L - System.currentTimeMillis() % 1000 else 33L)
+            // battery: faces without seconds wake up once a minute; the others once a second
+            val now = System.currentTimeMillis()
+            val delay = when {
+                animating -> 33L
+                face == 0 || face == 4 -> 60_000L - now % 60_000L + 30
+                else -> 1000L - now % 1000L
+            }
+            postDelayed(this, delay)
         }
     }
 
@@ -109,26 +115,34 @@ class ClockView(ctx: Context, private val font: Typeface) : View(ctx) {
     private fun dateLine(canvas: Canvas, date: String, y: Float) {
         p.reset(); p.textSize = 100f
         val size = min(14 * d, width * 0.86f / p.measureText(date) * 100f)
-        text(canvas, date, width / 2f, height - 14 * d, size, withAlpha(palette.onC1, 190), Typeface.DEFAULT)
+        text(canvas, date, width / 2f, height - 14 * d, size * 1.15f, Lav.SUB, Lav.hand(context))
     }
 
     /** Height available above the date line (the card is square now). */
     private val uh get() = height - 34 * d
 
     // 0 — stacked digits, Pixel style
+    /** Lavagna: HH:MM in Deer Patata on one line, hours in the track colour, date written below. */
     private fun drawDigits(canvas: Canvas, cal: Calendar, date: String) {
         val w = width.toFloat(); val h = height.toFloat()
-        val size = min(w * 0.5f, uh * 0.47f)
-        val cx = w / 2
-        val top = (uh - size * 1.62f) / 2 + 6 * d
-        text(canvas, two(cal.get(Calendar.HOUR_OF_DAY)), cx, top + size * 0.78f, size, palette.a1)
-        val since = System.currentTimeMillis() - minuteChangedAt
-        val k = if (since < 500) 0.8f + 0.2f * overshoot.getInterpolation(since / 500f) else 1f
-        val my = top + size * 1.6f
-        canvas.save(); canvas.scale(k, k, cx, my - size * 0.35f)
-        text(canvas, two(cal.get(Calendar.MINUTE)), cx, my, size, palette.a2)
-        canvas.restore()
-        dateLine(canvas, date, my + 34 * d)
+        val hh = two(cal.get(Calendar.HOUR_OF_DAY)); val mm = ":" + two(cal.get(Calendar.MINUTE))
+        p.reset(); p.typeface = Lav.fill(context); p.textSize = 100f
+        val size = min(h * 0.62f, w * 0.94f / p.measureText(hh + mm) * 100f)
+        p.textSize = size
+        val wh = p.measureText(hh); val total = wh + p.measureText(mm)
+        val x0 = 6 * d
+        val base = size * 0.86f + 4 * d
+        Lav.patata(canvas, context, hh, x0, base, size, palette.track, Paint.Align.LEFT, p)
+        Lav.patata(canvas, context, mm, x0 + wh, base, size, Lav.CREAM, Paint.Align.LEFT, p)
+        // date: "giovedì 24 dicembre" with the day number in orange
+        val parts = date.lowercase(Locale.ITALIAN).split(" ")
+        val ds = 20 * d; var x = x0 + 4 * d; val y = base + 34 * d
+        p.reset(); p.typeface = Lav.hand(context); p.textSize = ds; p.isAntiAlias = true
+        for ((i, word) in parts.withIndex()) {
+            p.color = if (i == 1) palette.orange else Lav.CREAM
+            canvas.drawText(word, x, y, p); x += p.measureText("$word ")
+        }
+        @Suppress("UNUSED_VARIABLE") val unusedTotal = total
     }
 
     // 1 — seconds ring
