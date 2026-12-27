@@ -202,11 +202,27 @@ class IconProvider(private val ctx: Context) {
 
 /** Lets us read what Spotify plays and the live trip from Waze or Google Maps. */
 class MediaListener : NotificationListenerService() {
-    override fun onListenerConnected() {
-        try { activeNotifications?.forEach { Nav.onPosted(this, it) } } catch (e: Exception) { }
+    companion object {
+        @Volatile var connected = false
+        @Volatile var navSeen = 0
+        @Volatile var lastNavPkg = ""
+        /** Android sometimes forgets to reconnect the listener after an app update: ask again. */
+        fun rebind(ctx: Context) {
+            try { requestRebind(ComponentName(ctx, MediaListener::class.java)) } catch (e: Exception) { }
+        }
     }
+    override fun onListenerConnected() {
+        connected = true
+        try { activeNotifications?.forEach { if (it.packageName in Nav.NAV_APPS) { navSeen++; lastNavPkg = it.packageName }; Nav.onPosted(this, it) } } catch (e: Exception) { }
+    }
+    override fun onListenerDisconnected() { connected = false; rebind(this) }
     override fun onNotificationPosted(sbn: android.service.notification.StatusBarNotification?) {
-        try { if (sbn != null) Nav.onPosted(this, sbn) } catch (e: Exception) { Diagnostics.note(this, "lettura navigatore", e) }
+        try {
+            if (sbn != null) {
+                if (sbn.packageName in Nav.NAV_APPS) { navSeen++; lastNavPkg = sbn.packageName }
+                Nav.onPosted(this, sbn)
+            }
+        } catch (e: Exception) { Diagnostics.note(this, "lettura navigatore", e) }
     }
     override fun onNotificationRemoved(sbn: android.service.notification.StatusBarNotification?) {
         try { if (sbn != null) Nav.onRemoved(sbn) } catch (e: Exception) { }

@@ -143,6 +143,7 @@ class MainActivity : Activity() {
         connectMedia()
         handler.removeCallbacks(weatherLoop); handler.post(weatherLoop)
         handler.removeCallbacks(progressLoop); handler.post(progressLoop)
+        if (!MediaListener.connected) MediaListener.rebind(this)
         Nav.listen(navListener)
     }
 

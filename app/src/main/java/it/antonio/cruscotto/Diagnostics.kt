@@ -66,6 +66,9 @@ object Diagnostics {
     /** Everything Android and the app recorded about recent stops, ready to read or to send. */
     fun report(ctx: Context): String {
         val sb = StringBuilder("Cruscotto 3008 · rev ${rev(ctx)}\n\n")
+        sb.append("Ascolto notifiche: ${if (MediaListener.connected) "collegato" else "NON collegato"}\n")
+        sb.append("Notifiche di Waze/Maps viste: ${MediaListener.navSeen}${if (MediaListener.lastNavPkg.isNotEmpty()) " (ultima da ${MediaListener.lastNavPkg})" else ""}\n")
+        sb.append("Viaggio letto: ${Nav.trip?.let { "${it.app}, ${it.raw.take(120)}" } ?: "nessuno"}\n\n")
         try {
             val am = ctx.getSystemService(ActivityManager::class.java)
             val exits = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 12)
