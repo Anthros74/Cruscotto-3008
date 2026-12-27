@@ -35,9 +35,9 @@ object Contacts {
         return when {
             "rosalia" in n -> 0xFFFF6A9E.toInt() to Lav.INK      // rosa (Lavagna)
             "mattia" in n -> 0xFFB6F03C.toInt() to Lav.INK       // verde lime
-            "jacopo" in n -> 0xFF2FC0F7.toInt() to Lav.INK       // azzurro
+            "jacop" in n -> 0xFF2FC0F7.toInt() to Lav.INK       // azzurro
             "papuzzo" in n -> 0xFF2A55C9.toInt() to Lav.CREAM    // blu
-            "anna laura" in n || "annalaura" in n || "laura" in n -> 0xFFF97A26.toInt() to Lav.INK // arancio
+            "anna laura" in n || "annalaura" in n || "annalonza" in n || "laura" in n -> 0xFFF97A26.toInt() to Lav.INK // arancio
             else -> null
         }
     }

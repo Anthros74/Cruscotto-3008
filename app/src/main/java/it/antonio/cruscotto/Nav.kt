@@ -40,18 +40,47 @@ object Nav {
     private val reH = Regex("""(\d+)\s*(h|ora|ore|hr)\b""", RegexOption.IGNORE_CASE)
     private val reMin = Regex("""(\d+)\s*(min|minuti|mins)\b""", RegexOption.IGNORE_CASE)
 
+    private var lastLog = 0L
+
+    /** Texts written inside a custom notification layout (Waze draws its own card). */
+    private fun viewTexts(ctx: android.content.Context, rv: android.widget.RemoteViews?): List<String> {
+        if (rv == null) return emptyList()
+        return try {
+            val root = rv.apply(ctx, android.widget.FrameLayout(ctx))
+            val out = ArrayList<String>()
+            fun walk(v: android.view.View) {
+                if (v is android.widget.TextView) v.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { out.add(it) }
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            walk(root); out
+        } catch (e: Exception) { emptyList() }
+    }
+
     fun onPosted(ctx: android.content.Context, sbn: StatusBarNotification) {
         val app = NAV_APPS[sbn.packageName] ?: return
         val n = sbn.notification
-        if (n.flags and Notification.FLAG_ONGOING_EVENT == 0) return   // only the live navigation card
         val ex = n.extras
-        val parts = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT, Notification.EXTRA_BIG_TEXT, Notification.EXTRA_INFO_TEXT)
-            .mapNotNull { ex.getCharSequence(it)?.toString()?.trim() }.filter { it.isNotEmpty() }.distinct()
+        val fromExtras = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT, Notification.EXTRA_BIG_TEXT, Notification.EXTRA_INFO_TEXT, Notification.EXTRA_SUMMARY_TEXT)
+            .mapNotNull { ex.getCharSequence(it)?.toString()?.trim() }.filter { it.isNotEmpty() }
+        @Suppress("DEPRECATION")
+        val fromViews = if (fromExtras.size < 2) viewTexts(ctx, n.bigContentView ?: n.contentView) else emptyList()
+        val parts = (fromExtras + fromViews).distinct()
         val raw = parts.joinToString(" | ")
+        val ongoing = n.flags and Notification.FLAG_ONGOING_EVENT != 0
+        // record what Waze/Maps really write, at most every 30 s, so the reader can be tuned
+        val now = System.currentTimeMillis()
+        if (raw != lastRaw && now - lastLog > 30_000) {
+            lastLog = now
+            Diagnostics.note(ctx, "navigatore $app [fissa=$ongoing cat=${n.category}] testo: ${raw.ifEmpty { "(vuoto)" }}".take(400))
+        }
         if (raw.isEmpty() || raw == lastRaw) return
-        if (lastRaw.isEmpty() || trip == null) Diagnostics.note(ctx, "navigatore $app: $raw".take(300))
+        // a live trip needs a duration or a distance plus an arrival time somewhere
+        val looksLikeTrip = reMin.containsMatchIn(raw) || reH.containsMatchIn(raw) || (reKm.containsMatchIn(raw) && reTime.containsMatchIn(raw))
+        if (!looksLikeTrip) return
         lastRaw = raw
-        val all = parts.joinToString(" ")
+        // prefer the summary line (time left / arrival), not the distance to the next turn
+        val summary = parts.filter { reMin.containsMatchIn(it) || reH.containsMatchIn(it) || reTime.containsMatchIn(it) }
+        val all = (summary.ifEmpty { parts }).joinToString(" ")
         val km = reKm.findAll(all).lastOrNull()?.let {
             val v = it.groupValues[1].replace(',', '.').toDoubleOrNull()
             if (v != null && it.groupValues[2].equals("m", true)) v / 1000 else v
@@ -75,7 +104,7 @@ object Nav {
 
     fun onRemoved(sbn: StatusBarNotification) {
         if (sbn.packageName !in NAV_APPS) return
-        if (sbn.notification.flags and Notification.FLAG_ONGOING_EVENT == 0) return
+        if (trip == null || sbn.packageName != NAV_APPS.entries.firstOrNull { it.value == trip?.app }?.key) return
         trip = null; startKm = null; startMin = null; lastRaw = ""
         emit()
     }
